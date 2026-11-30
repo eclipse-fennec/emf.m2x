@@ -115,6 +115,16 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 	 */
 	static final String REFINES_ANNOTATION = "http://www.eclipse.org/fennec/m2x/qvto/refines";
 
+	/**
+	 * EAnnotation source carrying the intermediate declarations of a module that is not an
+	 * {@code OperationalTransformation}. §8.4 lets any module body declare them; §8.2.1.1 gives
+	 * only {@code OperationalTransformation} somewhere to put them. A {@code Library} parks them
+	 * here, in {@code contents} for properties and {@code references} for classes, so that a
+	 * transformation extending it sees them (§8.2.1.4, #477).
+	 */
+	static final String MODULE_INTERMEDIATE_ANNOTATION =
+			"http://www.eclipse.org/fennec/m2x/qvto/intermediate-declarations";
+
 	private record PendingExtension(MappingOperation mapping, String kind, String name) {}
 
 	/** An {@code @extent} of a mapping parameter, resolved once the model parameters are known. */
@@ -854,6 +864,8 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 
 			if (module instanceof OperationalTransformation ot) {
 				ot.getIntermediateProperty().add(prop);
+			} else {
+				moduleIntermediateAnnotation(module).getContents().add(prop);
 			}
 		} else if (ctx.getChild(0).getText().equals("configuration")) {
 			// configuration property
@@ -1046,6 +1058,8 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 
 		if (module instanceof OperationalTransformation ot) {
 			ot.getIntermediateClass().add(intermediateClass);
+		} else if ("intermediate".equals(ctx.getChild(0).getText())) {
+			moduleIntermediateAnnotation(module).getReferences().add(intermediateClass);
 		}
 	}
 
@@ -1307,7 +1321,26 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 
 		if (module instanceof OperationalTransformation ot) {
 			ot.getIntermediateClass().add(intermediateClass);
+		} else if ("intermediate".equals(ctx.getChild(0).getText())) {
+			moduleIntermediateAnnotation(module).getReferences().add(intermediateClass);
 		}
+	}
+
+	/**
+	 * The annotation a non-transformation module parks its intermediate declarations in,
+	 * created on first use.
+	 *
+	 * @param module the module that declared them
+	 * @return the annotation, owned by {@code module}
+	 */
+	private static EAnnotation moduleIntermediateAnnotation(Module module) {
+		EAnnotation annotation = module.getEAnnotation(MODULE_INTERMEDIATE_ANNOTATION);
+		if (annotation == null) {
+			annotation = EcoreFactory.eINSTANCE.createEAnnotation();
+			annotation.setSource(MODULE_INTERMEDIATE_ANNOTATION);
+			module.getEAnnotations().add(annotation);
+		}
+		return annotation;
 	}
 
 	/**

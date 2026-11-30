@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EClassifier;
@@ -30,6 +31,7 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EOperation;
 import org.eclipse.emf.ecore.EParameter;
 import org.eclipse.emf.ecore.EcoreFactory;
+import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.fennec.m2x.model.imperativeocl.TransformationInstantiationExp;
 import org.eclipse.fennec.m2x.model.qvtoperational.BlackboxOperationDescriptor;
 import org.eclipse.fennec.m2x.model.qvtoperational.Helper;
@@ -102,6 +104,17 @@ public class QvtoLinker {
 		// Update TransformationInstantiationExp references from stubs to resolved modules
 		if (!stubToResolved.isEmpty()) {
 			updateTransformationInstantiationRefs(transformation, stubToResolved);
+		}
+
+		// §8.2.1.4: a name the parse could not place may be an intermediate property of a module
+		// this unit extends, which was a stub until just now. The question was deferred to here
+		// so that correct code is not rejected and a real typo is still caught (#477).
+		List<Resource.Diagnostic> stillUnknown =
+				policy.parserSupport().unresolvedAfterLink(transformation);
+		if (!stillUnknown.isEmpty()) {
+			throw new QvtoParseException(stillUnknown.stream()
+					.map(Resource.Diagnostic::getMessage).collect(Collectors.joining("; ")),
+					null, stillUnknown);
 		}
 	}
 
