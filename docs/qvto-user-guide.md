@@ -712,6 +712,34 @@ expressions that read them. An `intermediate property` is kept beside the transf
 resolved by name at run time, and an opposite is added once every intermediate class exists —
 neither is a mistake, wherever it is declared relative to the mapping that uses it.
 
+In a transformation that `extends` another module it waits longer still (#477): the base is a stub
+while the unit parses, so a name it cannot place may yet be an intermediate property the base
+declares. `parse` leaves the question open and the **link** answers it — at `execute` or at
+`compile`, where the bases stand. A real typo is reported there, as `Link error: Unknown property
+(EPackage::nope)`, rather than at `parse`.
+
+### 9.1.2 Intermediate data and `extends` (#477)
+
+§8.2.1.4: with extension semantics "importing the module is identical to defining the imported
+operations and types of the imported module in the importing module". So an `intermediate
+property` of a module you `extends` is yours — to write and to read, exactly as if you had
+declared it. It is transitive: what a base inherits, it also defines. The base may be a
+`transformation` or a `library`.
+
+`access` does not do this. §8.2.1.4 on the other kind: "the definitions of the imported module are
+not inherited by the importing module", so `p.extra` does not reach an accessed module's
+intermediate property.
+
+A library declaring intermediate data sits in a gap in the spec: §8.4 lets any module body declare
+it, while §8.2.1.1 gives the feature to `OperationalTransformation` and not to `Module`, so
+`Library` has nowhere to hold it. The parse keeps such declarations on the module itself, and a
+transformation that extends the library reads them from there. Before #477 they parsed and were
+dropped in silence, so every read of them failed at run time.
+
+An `intermediate class` is not inherited yet (#484): its *name* is resolved while the unit parses, when
+the base is still a stub, so `object Tmp {}` against a base's intermediate class fails with
+`Unknown type (Tmp)`. Declare the class in the transformation that uses it.
+
 ### 9.2 Execution Diagnostics
 
 `QvtoExecutionResult` contains diagnostics collected during execution:
