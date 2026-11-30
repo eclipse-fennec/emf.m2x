@@ -24,9 +24,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.util.EcoreUtil;
+import org.eclipse.emf.ecore.resource.Resource;
 import org.eclipse.fennec.m2x.model.compiled.BlackboxRequirement;
 import org.eclipse.fennec.m2x.model.compiled.CompiledFactory;
 import org.eclipse.fennec.m2x.model.compiled.CompiledUnit;
@@ -140,6 +142,15 @@ final class QvtoUnitCompiler {
 		}
 		if (failures.hasErrors()) {
 			throw new QvtoParseException(failures.message(), failures.cause(), failures.getDiagnostics());
+		}
+		// With the bases in place, the names the parse could not decide are decided — an
+		// intermediate property of an extended module among them (§8.2.1.4, #477)
+		List<Resource.Diagnostic> stillUnknown =
+				policy.parserSupport().unresolvedAfterLink(transformation);
+		if (!stillUnknown.isEmpty()) {
+			throw new QvtoParseException(stillUnknown.stream()
+					.map(Resource.Diagnostic::getMessage).collect(Collectors.joining("; ")),
+					null, stillUnknown);
 		}
 		if (!stubToResolved.isEmpty()) {
 			linker.updateTransformationInstantiationRefs(transformation, stubToResolved);

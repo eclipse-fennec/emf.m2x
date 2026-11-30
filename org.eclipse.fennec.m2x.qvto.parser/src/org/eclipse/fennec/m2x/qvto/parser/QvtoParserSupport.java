@@ -43,8 +43,11 @@ import org.eclipse.fennec.m2x.model.imperativeocl.WhileExp;
 import org.eclipse.fennec.m2x.model.qvtoperational.ContextualProperty;
 import org.eclipse.fennec.m2x.model.qvtoperational.EntryOperation;
 import org.eclipse.fennec.m2x.model.qvtoperational.ImperativeOperation;
+import org.eclipse.fennec.m2x.model.qvtoperational.ImportKind;
 import org.eclipse.fennec.m2x.model.qvtoperational.MappingBody;
 import org.eclipse.fennec.m2x.model.qvtoperational.MappingOperation;
+import org.eclipse.fennec.m2x.model.qvtoperational.Module;
+import org.eclipse.fennec.m2x.model.qvtoperational.ModuleImport;
 import org.eclipse.fennec.m2x.model.qvtoperational.OperationalTransformation;
 import org.eclipse.fennec.m2x.model.qvtoperational.VarParameter;
 import org.eclipse.fennec.m2x.ocl.api.ParseDiagnostic;
@@ -87,6 +90,17 @@ public class QvtoParserSupport {
 	 */
 	private final Map<EObject, SourcePosition> nodePositions =
 			Collections.synchronizedMap(new IdentityHashMap<>());
+
+	/**
+	 * What a unit that extends another could not resolve, kept for the link to decide (#477).
+	 *
+	 * <p>A transformation's bases are stubs while it parses, so the properties they declare are
+	 * not yet in hand. Reporting then would reject correct code; forgetting would lose the check
+	 * {@link #unknownProperties} is. {@link #unresolvedAfterLink} asks again with the bases in
+	 * place.
+	 */
+	private final Map<OperationalTransformation, List<QvtoExpressionBuilder.UnknownProperty>>
+			deferredProperties = new IdentityHashMap<>();
 
 	/**
 	 * EAnnotation source used to mark stub modules that need link-time resolution.
@@ -159,24 +173,66 @@ public class QvtoParserSupport {
 	 * @param candidates what resolved nowhere while the expressions were built
 	 * @return one diagnostic per name that is still unknown
 	 */
-	private static List<Resource.Diagnostic> unknownProperties(OperationalTransformation unit,
+	private List<Resource.Diagnostic> unknownProperties(OperationalTransformation unit,
 			List<QvtoExpressionBuilder.UnknownProperty> candidates) {
-		List<Resource.Diagnostic> unknown = new ArrayList<>();
+		List<QvtoExpressionBuilder.UnknownProperty> unexplained = new ArrayList<>();
 		for (QvtoExpressionBuilder.UnknownProperty candidate : candidates) {
 			if (candidate.owner().getEStructuralFeature(candidate.name()) == null
 					&& !isIntermediateProperty(unit, candidate)) {
-				unknown.add(new ParseDiagnostic("Unknown property ("
-						+ candidate.owner().getName() + "::" + candidate.name() + ")",
-						candidate.line(), candidate.column()));
+				unexplained.add(candidate);
 			}
 		}
-		return unknown;
+		// §8.2.1.4: what a base declares, the unit that extends it declares too — and the base is
+		// a stub until the link. Asking now would reject an inherited intermediate property, so
+		// the question waits for the link (#477).
+		if (!unexplained.isEmpty() && extendsAModule(unit)) {
+			deferredProperties.put(unit, unexplained);
+			return List.of();
+		}
+		return unexplained.stream().map(QvtoParserSupport::unknownProperty)
+				.map(Resource.Diagnostic.class::cast).toList();
 	}
 
-	/** Whether the unit declares the name as an intermediate property of that type (§8.1.10). */
+	/**
+	 * Asks again, with the imports resolved, what the parse could not decide.
+	 *
+	 * <p>Called by the linker once the bases of the unit stand, so that an intermediate property
+	 * of an extended module counts as declared and a name that is still nowhere is reported at
+	 * the place it was written (#477).
+	 *
+	 * @param unit the linked transformation
+	 * @return one diagnostic per name no visible type declares; empty when the parse deferred
+	 *         nothing, or when this support did not parse this unit
+	 */
+	public List<Resource.Diagnostic> unresolvedAfterLink(OperationalTransformation unit) {
+		// Kept, not taken: a transformation may be linked more than once, and a name that is
+		// still nowhere has to be reported every time, not only the first.
+		List<QvtoExpressionBuilder.UnknownProperty> deferred = deferredProperties.get(unit);
+		if (deferred == null) {
+			return List.of();
+		}
+		return deferred.stream().filter(candidate -> !isIntermediateProperty(unit, candidate))
+				.map(QvtoParserSupport::unknownProperty).map(Resource.Diagnostic.class::cast).toList();
+	}
+
+	private static ParseDiagnostic unknownProperty(QvtoExpressionBuilder.UnknownProperty candidate) {
+		return new ParseDiagnostic("Unknown property ("
+				+ candidate.owner().getName() + "::" + candidate.name() + ")",
+				candidate.line(), candidate.column());
+	}
+
+	/** Whether the unit extends anything, so that a base may yet explain an unresolved name. */
+	private static boolean extendsAModule(OperationalTransformation unit) {
+		return unit.getModuleImport().stream().anyMatch(imp -> imp.getKind() == ImportKind.EXTENSION);
+	}
+
+	/**
+	 * Whether the name is an intermediate property of that type, declared by the unit or by a
+	 * module it extends (§8.1.10, §8.2.1.4).
+	 */
 	private static boolean isIntermediateProperty(OperationalTransformation unit,
 			QvtoExpressionBuilder.UnknownProperty candidate) {
-		for (EStructuralFeature feature : unit.getIntermediateProperty()) {
+		for (EStructuralFeature feature : visibleIntermediateProperties(unit)) {
 			if (feature instanceof ContextualProperty property
 					&& candidate.name().equals(property.getName())
 					&& (property.getContext() == null
@@ -185,6 +241,77 @@ public class QvtoParserSupport {
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * The intermediate properties a transformation can see: its own, and those of every module it
+	 * extends.
+	 *
+	 * <p>§8.2.1.4: with extension semantics "importing the module is identical to defining the
+	 * imported operations and types of the imported module in the importing module". Transitive,
+	 * because what a base inherits it also defines. The base may be a library, whose declarations
+	 * the parse parks on the module. Extension only — with access semantics "the definitions of
+	 * the imported module are not inherited by the importing module" (#477).
+	 *
+	 * @param unit the transformation, must not be {@code null}
+	 * @return the properties, the unit's own first
+	 */
+	public static List<EStructuralFeature> visibleIntermediateProperties(OperationalTransformation unit) {
+		List<EStructuralFeature> properties = new ArrayList<>();
+		collectInherited(Objects.requireNonNull(unit, "unit must not be null"),
+				Collections.newSetFromMap(new IdentityHashMap<>()), properties, null);
+		return properties;
+	}
+
+	/**
+	 * The intermediate classes a transformation can see, by the rule of
+	 * {@link #visibleIntermediateProperties}.
+	 *
+	 * <p>An inherited class is collected here but does not yet resolve as a type name: that is
+	 * decided while the importing unit parses, when the base is still a stub (#484).
+	 *
+	 * @param unit the transformation, must not be {@code null}
+	 * @return the classes, the unit's own first
+	 */
+	public static List<EClass> visibleIntermediateClasses(OperationalTransformation unit) {
+		List<EClass> classes = new ArrayList<>();
+		collectInherited(Objects.requireNonNull(unit, "unit must not be null"),
+				Collections.newSetFromMap(new IdentityHashMap<>()), null, classes);
+		return classes;
+	}
+
+	private static void collectInherited(Module module, Set<Module> seen,
+			List<EStructuralFeature> properties, List<EClass> classes) {
+		if (!seen.add(module)) {
+			return;
+		}
+		if (module instanceof OperationalTransformation ot) {
+			if (properties != null) {
+				properties.addAll(ot.getIntermediateProperty());
+			}
+			if (classes != null) {
+				classes.addAll(ot.getIntermediateClass());
+			}
+		} else {
+			// §8.4 lets a library body declare intermediate data, §8.2.1.1 gives Library nowhere
+			// to hold it; the parse parks it on the module instead (#477)
+			EAnnotation parked = module.getEAnnotation(QvtoUnitBuilder.MODULE_INTERMEDIATE_ANNOTATION);
+			if (parked != null) {
+				if (properties != null) {
+					parked.getContents().stream().filter(EStructuralFeature.class::isInstance)
+							.map(EStructuralFeature.class::cast).forEach(properties::add);
+				}
+				if (classes != null) {
+					parked.getReferences().stream().filter(EClass.class::isInstance)
+							.map(EClass.class::cast).forEach(classes::add);
+				}
+			}
+		}
+		for (ModuleImport imp : module.getModuleImport()) {
+			if (imp.getKind() == ImportKind.EXTENSION && imp.getImportedModule() != null) {
+				collectInherited(imp.getImportedModule(), seen, properties, classes);
+			}
+		}
 	}
 
 	/**

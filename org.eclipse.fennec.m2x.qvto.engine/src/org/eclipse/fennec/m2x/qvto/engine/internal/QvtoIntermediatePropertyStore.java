@@ -17,6 +17,7 @@ package org.eclipse.fennec.m2x.qvto.engine.internal;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
@@ -31,6 +32,7 @@ import org.eclipse.fennec.m2x.model.qvtoperational.ContextualProperty;
 import org.eclipse.fennec.m2x.model.qvtoperational.OperationalTransformation;
 import org.eclipse.fennec.m2x.ocl.api.OclContext;
 import org.eclipse.fennec.m2x.ocl.api.OclValues;
+import org.eclipse.fennec.m2x.qvto.parser.QvtoParserSupport;
 
 /**
  * Storage and resolution of intermediate properties (§8.1.10, §8.2.1.14).
@@ -44,8 +46,16 @@ import org.eclipse.fennec.m2x.ocl.api.OclValues;
  */
 class QvtoIntermediatePropertyStore {
 
-	private final OperationalTransformation transformation;
 	private final Function<OclExpression, Object> evalFn;
+
+	/**
+	 * The intermediate properties this run can see: the transformation's own and those of every
+	 * module it extends (§8.2.1.4, #477).
+	 */
+	private final List<EStructuralFeature> visibleProperties;
+
+	/** The intermediate classes this run can see, by the same rule. */
+	private final List<EClass> visibleClasses;
 
 	/** Per-instance intermediate property values. */
 	private final IdentityHashMap<EObject, Map<String, Object>> intermediatePropertyValues = new IdentityHashMap<>();
@@ -58,13 +68,17 @@ class QvtoIntermediatePropertyStore {
 
 	QvtoIntermediatePropertyStore(OperationalTransformation transformation,
 			Function<OclExpression, Object> evalFn) {
-		this.transformation = Objects.requireNonNull(transformation);
+		Objects.requireNonNull(transformation);
 		this.evalFn = Objects.requireNonNull(evalFn);
+		// §8.2.1.4: what a module extends, it defines — the same rule the parse resolves names
+		// by, so it is stated once and read here (#477)
+		this.visibleProperties = QvtoParserSupport.visibleIntermediateProperties(transformation);
+		this.visibleClasses = QvtoParserSupport.visibleIntermediateClasses(transformation);
 		this.hasStaticIntermediateClassFeatures = checkStaticIntermediateClassFeatures();
 	}
 
 	private boolean checkStaticIntermediateClassFeatures() {
-		for (EClass ic : transformation.getIntermediateClass()) {
+		for (EClass ic : visibleClasses) {
 			for (EStructuralFeature sf : ic.getEStructuralFeatures()) {
 				if (isStatic(sf)) {
 					return true;
@@ -80,7 +94,7 @@ class QvtoIntermediatePropertyStore {
 	 */
 	ContextualProperty findIntermediateProperty(EObject target, String propName) {
 		EClass targetClass = target.eClass();
-		for (EStructuralFeature sf : transformation.getIntermediateProperty()) {
+		for (EStructuralFeature sf : visibleProperties) {
 			if (sf instanceof ContextualProperty cp
 					&& propName.equals(cp.getName())
 					&& cp.getContext() != null
@@ -174,8 +188,7 @@ class QvtoIntermediatePropertyStore {
 	 *         intermediate classes with static features that require interception
 	 */
 	boolean hasIntermediateProperties() {
-		return !transformation.getIntermediateProperty().isEmpty()
-				|| hasStaticIntermediateClassFeatures;
+		return !visibleProperties.isEmpty() || hasStaticIntermediateClassFeatures;
 	}
 
 	/**
