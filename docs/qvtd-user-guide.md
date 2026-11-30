@@ -1317,7 +1317,15 @@ Unresolvable imports are not parse errors: they surface at `compile()` or `execu
 
 A syntax error that expects a name says `identifier`, not the list of every word that may stand as one.
 
-**Reserved words** (§7.13.2): `checkonly`, `domain`, `enforce`, `extends`, `implementedby`, `import`, `key`, `overrides`, `primitive`, `query`, `relation`, `top`, `transformation`, `when`, `where` cannot be names; `_'key'` escapes one. `abstract`, `opposite` and `default_values` are not on the list and can be names. The deprecated escape `_key` still means `key`; as the parse has no channel for warnings, a run of the transformation reports a WARNING at its place: `T:4:42: '_key' is a deprecated escape of 'key'; write _'key' (§7.13.2)`. Because the escape is a spelling of the name, resolved before anything is looked up, a feature really called `_key` is **not** reached by writing `_key` — that reads `key`; write `_'_key'` for it (§9.3.4). QVT-O and M2T instead follow OCL §9.4.1 and look the name up as written first, so `_key` there reaches a feature of that name; #439 brings QVT-R in line.
+**Reserved words** (§7.13.2): `checkonly`, `domain`, `enforce`, `extends`, `implementedby`, `import`, `key`, `overrides`, `primitive`, `query`, `relation`, `top`, `transformation`, `when`, `where` cannot be names; `_'key'` escapes one. `abstract`, `opposite` and `default_values` are not on the list and can be names.
+
+The underscore alone, `_key`, is the escape OCL 2.0 and 2.2 used. It still works, as OCL §9.4.1 describes it: a property name with a leading underscore is looked up **as written first**, and only if the metamodel has no such feature is it looked up again without the underscore. So `a._key` reaches `key` when there is no `_key` — and a feature the metamodel really calls `_key` keeps `_key`, with nothing to write differently. A run reports a WARNING where the second lookup was needed, since the parse has no channel for one: `test:6:10: '_key' is a deprecated escape of 'key'; write _'key' (§9.3)`. There is no list of words it covers: the second lookup succeeding is the whole of it, so every keyword of the grammar is reached, not the fifteen of §7.13.2.
+
+The second lookup is a metamodel lookup and nothing else, which is where §9.4.1 puts it: the properties of a navigation, a key's parts and an object template's property items. A relation variable, a domain variable or a query parameter you declare with a leading underscore keeps the name you gave it — `_'key' : String` is a variable called `key`, and `_key` does not reach it.
+
+Both lookups happen while the unit is parsed, so they need the source type. Where the parser does not have it, the name is resolved when the transformation runs, and that lookup takes `_key` literally: there is no second lookup and no warning at run time.
+
+The prefix is deprecated since OCL 2.3 and goes in OCL 3.0 — §9.3 names as the reason that the double lookup could not reach a name that existed both with and without the prefix. Write `_'key'` for a name that is a keyword.
 
 ### 11.2 Execution Diagnostics
 

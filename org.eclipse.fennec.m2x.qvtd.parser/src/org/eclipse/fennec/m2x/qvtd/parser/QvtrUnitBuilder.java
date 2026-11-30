@@ -68,6 +68,7 @@ import org.eclipse.fennec.m2x.model.qvttemplate.ObjectTemplateExp;
 import org.eclipse.fennec.m2x.model.qvttemplate.PropertyTemplateItem;
 import org.eclipse.fennec.m2x.model.qvttemplate.QvttemplateFactory;
 import org.eclipse.fennec.m2x.model.qvttemplate.TemplateExp;
+import org.eclipse.fennec.m2x.ocl.api.ParseDiagnostic;
 import org.eclipse.fennec.m2x.ocl.api.ParseDiagnostics;
 import org.eclipse.fennec.m2x.ocl.api.SourcePosition;
 import org.eclipse.fennec.m2x.ocl.parser.AbstractExpressionBuilder;
@@ -102,6 +103,13 @@ class QvtrUnitBuilder extends QvtRBaseVisitor<Object> {
 	/** The expression builder's environment before any relation scope — self and nothing else. */
 	private OclEnvironment baseEnvironment;
 	private final List<Resource.Diagnostic> diagnostics = new ArrayList<>();
+
+	/**
+	 * Warnings of this parse, reported when a transformation of the unit runs (#439). Kept for
+	 * the whole unit, because {@code extends} merges a base's rules into the transformation that
+	 * extends it.
+	 */
+	private final List<Resource.Diagnostic> warnings = new ArrayList<>();
 
 	/**
 	 * Where the visitor currently is, so a problem found while building the AST is reported at a
@@ -443,6 +451,8 @@ class QvtrUnitBuilder extends QvtRBaseVisitor<Object> {
 		// Create expression builder with EObject as context type
 		expressionBuilder = new QvtrExpressionBuilder(
 				EcorePackage.Literals.EOBJECT, packageRegistry);
+		// §9.4.1's second lookup, and where its warning goes (#439)
+		expressionBuilder.support.setDeprecatedEscapeSink(warnings::add);
 		baseEnvironment = expressionBuilder.env();
 
 		// Process model declarations (typed models)
@@ -578,7 +588,7 @@ class QvtrUnitBuilder extends QvtRBaseVisitor<Object> {
 				String oppPropName = identifierText(propCtx.identifier());
 				EClassifier oppCls = resolveClassifier(oppClassPath);
 				EStructuralFeature feat = oppCls instanceof EClass oppEClass
-						? oppEClass.getEStructuralFeature(oppPropName) : null;
+						? featureOf(oppEClass, oppPropName, propCtx.identifier()) : null;
 				if (feat == null) {
 					keyError(propCtx, "Unknown key property (opposite(" + String.join("::", oppClassPath)
 							+ "::" + oppPropName + "))");
@@ -588,7 +598,7 @@ class QvtrUnitBuilder extends QvtRBaseVisitor<Object> {
 			} else {
 				// Simple property name → part
 				String propName = identifierText(propCtx.identifier());
-				EStructuralFeature feat = eClass.getEStructuralFeature(propName);
+				EStructuralFeature feat = featureOf(eClass, propName, propCtx.identifier());
 				if (feat == null) {
 					keyError(propCtx, "Unknown key property (" + eClass.getName() + "::" + propName + ")");
 				} else {
@@ -602,6 +612,34 @@ class QvtrUnitBuilder extends QvtRBaseVisitor<Object> {
 	private void keyError(ParserRuleContext context, String message) {
 		positions.positionAt(context.getStart().getLine(), context.getStart().getCharPositionInLine());
 		diagnostics.add(positions.at(message));
+	}
+
+	/**
+	 * The feature of that name, or the one its leading underscore reaches (OCL v2.4 §9.4.1).
+	 *
+	 * <p>The name as written is looked up first, so a feature the metamodel really calls
+	 * {@code _key} keeps {@code _key}; only a miss is looked up again without the prefix, and
+	 * only that second lookup warns (#439). This is the rule the expression builder applies to a
+	 * navigation, for the lookups the unit makes itself: a key's parts and a property template.
+	 *
+	 * @param eClass the type the name is looked up in
+	 * @param name the name as written
+	 * @param where the identifier, so the warning stands at the name
+	 * @return the feature, or {@code null} when neither spelling names one
+	 */
+	private EStructuralFeature featureOf(EClass eClass, String name, ParserRuleContext where) {
+		EStructuralFeature feature = eClass.getEStructuralFeature(name);
+		if (feature != null) {
+			return feature;
+		}
+		EStructuralFeature escaped =
+				AbstractExpressionBuilder.deprecatedUnderscoreLookup(eClass, name);
+		if (escaped != null) {
+			warnings.add(new ParseDiagnostic(
+					AbstractExpressionBuilder.deprecatedEscapeMessage(name, escaped.getName()),
+					where.getStart().getLine(), where.getStart().getCharPositionInLine()));
+		}
+		return escaped;
 	}
 
 	// ==================== Relation ====================
@@ -872,7 +910,7 @@ class QvtrUnitBuilder extends QvtRBaseVisitor<Object> {
 			return;
 		}
 		if (cls instanceof EClass eClass) {
-			EStructuralFeature feature = eClass.getEStructuralFeature(current.getName());
+			EStructuralFeature feature = featureOf(eClass, current.getName(), propCtx.identifier());
 			if (feature != null) {
 				item.setReferredProperty(feature);
 				return;
@@ -930,7 +968,8 @@ class QvtrUnitBuilder extends QvtRBaseVisitor<Object> {
 			List<String> classPath = QvtrExpressionBuilder.pathNameSegments(ctx.pathName());
 			String propName = identifierText(ctx.identifier());
 			EClassifier cls = resolveClassifier(classPath);
-			EStructuralFeature feat = cls instanceof EClass eClass ? eClass.getEStructuralFeature(propName) : null;
+			EStructuralFeature feat = cls instanceof EClass eClass
+					? featureOf(eClass, propName, ctx.identifier()) : null;
 			if (feat != null) {
 				item.setReferredProperty(feat);
 			} else {
@@ -1351,6 +1390,15 @@ class QvtrUnitBuilder extends QvtRBaseVisitor<Object> {
 			all.addAll(expressionBuilder.support.getDiagnostics());
 		}
 		return all;
+	}
+
+	/**
+	 * The warnings of this parse, positioned but not yet stamped with the unit they came from.
+	 *
+	 * @return the warnings
+	 */
+	List<Resource.Diagnostic> getWarnings() {
+		return warnings;
 	}
 
 	private EPackage resolvePackage(String name) {

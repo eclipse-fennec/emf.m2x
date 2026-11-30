@@ -119,9 +119,10 @@ metamodels are recorded as for every language (QVT-O architecture §4.w).
 - `objectTemplate`, `collectionTemplate`, `propertyTemplate`
 - `whenClause`, `whereClause` (a `predicate` is an expression or a template, #361), `queryDef`
 - `importDecl` with alias, URI, path and wildcard; `transformationId` as `pathName` (#360)
-- an own `identifier` rule: `import` is reserved, `abstract`/`opposite`/`default_values` are names;
-  `_key` is read as `key` (deprecated, §7.13.2); `QvtrErrorListener` folds the identifier tokens of
-  an expectation set into `identifier`
+- an own `identifier` rule: `import` is reserved, `abstract`/`opposite`/`default_values` are names,
+  and a leading underscore stays part of the name — `_key` reaches `key` only as the second
+  metamodel lookup of OCL §9.4.1 (deprecated, #439); `QvtrErrorListener` folds the identifier tokens
+  of an expectation set into `identifier`
 - `optionalMultiplicity` (`[?]`) — Eclipse extension (GAP-5)
 - `implementedby` clause on domains (GAP-12)
 
@@ -137,7 +138,7 @@ metamodels are recorded as for every language (QVT-O architecture §4.w).
 | `qvtr.imports` | `RelationalTransformation` | Names of imported units still to bind; struck by `compile()` under `embed` |
 | `qvtr.pendingCalls` | `RelationalTransformation` | Calls of relations an import may declare: references to the `RelationCallExp`s, details the called names (#360) |
 | `qvtr.imported` | `Relation` | A relation copied in because the importer calls it; not top-level (#360) |
-| `qvtr.warnings` | `RelationalTransformation` | Parse warnings (deprecated `_key`), reported as WARNING by a run (#361) |
+| `qvtr.warnings` | `RelationalTransformation` | Parse warnings (the §9.4.1 fallback a deprecated `_key` needed), reported as WARNING by a run (#361, #439) |
 
 ## 5. Engine
 
@@ -387,7 +388,8 @@ Violations are reported as `QvtdParseException` with `Resource.Diagnostic` entri
 | `QvtrEnforcerTest` | Unit tests: enforcement, key lookup, feature resolution | 12 |
 | `QvtrQueryEvaluatorTest` | Unit tests: query resolution, body/blackbox evaluation | 8 |
 | `QvtrBlackboxBridgeTest` | Unit tests: allow-list, blackbox delegation | 6 |
-| `QvtdConcreteSyntaxTest` | §7.13.2/§7.13.4: one accepted and one rejected form per production | 41 |
+| `QvtdConcreteSyntaxTest` | §7.13.2/§7.13.4: one accepted and one rejected form per production | 40 |
+| `QvtrDeprecatedEscapeTest` | OCL §9.4.1: the deprecated `_name` prefix as a second metamodel lookup | 10 |
 | `QvtdAbstractSyntaxMappingTest` | §7.13.7: the AST each construct maps to | 11 |
 | `QvtdCommentTest` | §7.13.3: comments, nested paragraph comments | 4 |
 

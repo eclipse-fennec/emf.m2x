@@ -16,7 +16,6 @@ package org.eclipse.fennec.m2x.qvtd.parser;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EPackage;
@@ -338,6 +337,9 @@ class QvtrExpressionBuilder extends QvtRBaseVisitor<Object> {
 		QvtRParser.PropertyOrCallSuffixContext suffix = ctx.propertyOrCallSuffix();
 		if (suffix instanceof QvtRParser.PropertySuffixContext propCtx) {
 			String propName = identifierText(propCtx.identifier());
+			// at the name, not at the expression it ends: a problem with a property — or the
+			// deprecation of its underscore prefix — is about the property (#439)
+			support.positionAt(propCtx.identifier());
 			return support.buildPropertyCall(source, propName, isSafe, false);
 		} else if (suffix instanceof QvtRParser.DotCallSuffixContext callCtx) {
 			String opName = identifierText(callCtx.identifier());
@@ -596,27 +598,18 @@ class QvtrExpressionBuilder extends QvtRBaseVisitor<Object> {
 
 	// ==================== Utility Methods ====================
 
+	/**
+	 * The name an identifier stands for: the characters between the quotes of {@code _'key'},
+	 * and otherwise the text as written — a leading underscore included, since OCL v2.4 §9.4.1
+	 * makes the deprecated prefix a second metamodel lookup and not a spelling of another
+	 * name (#439).
+	 */
 	static String identifierText(QvtRParser.IdentifierContext ctx) {
 		if (ctx.ESCAPED_IDENTIFIER() != null) {
 			return AbstractExpressionBuilder.extractEscapedIdentifier(
 					ctx.ESCAPED_IDENTIFIER().getText());
 		}
-		return unescapeDeprecated(ctx.getText());
-	}
-
-	/**
-	 * The reserved words of QVT-R (§7.13.2). "A simple underscore prefix may also be used but is
-	 * now deprecated": {@code _key} is the name {@code key} (#361).
-	 */
-	static final Set<String> RESERVED_WORDS = Set.of("checkonly", "domain", "enforce", "extends",
-			"implementedby", "import", "key", "overrides", "primitive", "query", "relation", "top",
-			"transformation", "when", "where");
-
-	/** The name a deprecated {@code _<reserved word>} stands for; any other text unchanged. */
-	static String unescapeDeprecated(String text) {
-		return text.length() > 1 && text.charAt(0) == '_' && RESERVED_WORDS.contains(text.substring(1))
-				? text.substring(1)
-				: text;
+		return ctx.getText();
 	}
 
 	static List<String> pathNameSegments(QvtRParser.PathNameContext ctx) {
