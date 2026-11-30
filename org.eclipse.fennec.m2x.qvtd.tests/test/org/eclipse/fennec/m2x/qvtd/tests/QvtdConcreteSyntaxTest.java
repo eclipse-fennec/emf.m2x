@@ -22,13 +22,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
-import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.fennec.m2x.model.ocl.Variable;
 import org.eclipse.fennec.m2x.model.qvtrelation.RelationalTransformation;
-import org.eclipse.fennec.m2x.qvtd.api.QvtdExecutionResult;
-import org.eclipse.fennec.m2x.qvtd.api.QvtdModelExtent;
 import org.eclipse.fennec.m2x.qvtd.api.QvtdParseException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -485,31 +481,16 @@ class QvtdConcreteSyntaxTest extends AbstractQvtdEngineTest {
 		}
 
 		@Test
-		@DisplayName("_key is the deprecated escape of key: one name, two spellings")
-		void anUnderscorePrefixedReservedWord_isTheReservedWord() throws QvtdParseException {
-			// "A simple underscore prefix may also be used but is now deprecated" (#361)
-			RelationalTransformation t = parse(relation("""
+		@DisplayName("_key is not a second spelling of a variable called key")
+		void anUnderscorePrefixedReservedWord_isNotTheVariable() {
+			// The deprecated prefix is a second metamodel lookup (OCL v2.4 §9.4.1), not a
+			// rewrite of the name: a variable declared _'key' is called key and is reached by
+			// that name alone. What the prefix still reaches is in QvtrDeprecatedEscapeTest.
+			rejected(relation("""
 					_'key' : String;
 					checkonly domain uml p : Package { name = _key };
 					enforce domain rdbms s : Schema { name = _'key' };
 					"""));
-
-			assertEquals(List.of("key", "p", "s"), variableNames(t));
-		}
-
-		@Test
-		@DisplayName("_key is reported as deprecated: a WARNING at its place when the transformation runs")
-		void anUnderscorePrefixedReservedWord_isWarnedAbout() throws QvtdParseException {
-			QvtdExecutionResult result = executeEnforce(relation("""
-					_'key' : String;
-					checkonly domain uml p : Package { name = _key };
-					enforce domain rdbms s : Schema { name = _'key' };
-					"""), "rdbms", Map.of("uml", QvtdModelExtent.of(), "rdbms", emptyExtent()));
-
-			assertTrue(result.isSuccess(), "" + result.diagnostics());
-			assertTrue(result.diagnostics().stream().anyMatch(d -> d.getSeverity() == Diagnostic.WARNING
-					&& d.getMessage().equals("test:4:42: '_key' is a deprecated escape of 'key'; write _'key' (§7.13.2)")),
-					"" + result.diagnostics());
 		}
 
 		@Test

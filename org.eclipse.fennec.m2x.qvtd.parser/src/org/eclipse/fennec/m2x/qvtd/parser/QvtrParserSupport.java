@@ -25,7 +25,6 @@ import java.util.Set;
 
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
-import org.antlr.v4.runtime.Token;
 import org.eclipse.emf.ecore.EAnnotation;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
@@ -218,9 +217,8 @@ public class QvtrParserSupport {
 		builder.getNodePositions().forEach((node, position) ->
 				nodePositions.put(node, position.inUnit(unitName)));
 
-		List<String> warnings = deprecatedEscapes(parser, unitName);
 		for (RelationalTransformation t : result) {
-			recordWarnings(t, warnings);
+			recordWarnings(t, builder.getWarnings(), unitName);
 			// Ensure the transformation has a name
 			if (t.getName() == null || "_unnamed".equals(t.getName())) {
 				t.setName(unitName);
@@ -276,28 +274,19 @@ public class QvtrParserSupport {
 	 */
 	public static final String WARNINGS_ANNOTATION = "qvtr.warnings";
 
-	/** One warning per {@code _<reserved word>}: the deprecated escape §7.13.2 still allows. */
-	private static List<String> deprecatedEscapes(QvtRParser parser, String unitName) {
-		List<String> warnings = new ArrayList<>();
-		for (Token token : ((CommonTokenStream) parser.getTokenStream()).getTokens()) {
-			String text = token.getText();
-			if (token.getType() == QvtRLexer.IDENTIFIER && !QvtrExpressionBuilder.unescapeDeprecated(text).equals(text)) {
-				warnings.add(new SourcePosition(unitName, token.getLine(), token.getCharPositionInLine()) + ": '" + text
-						+ "' is a deprecated escape of '" + text.substring(1) + "'; write _'" + text.substring(1)
-						+ "' (§7.13.2)");
-			}
-		}
-		return warnings;
-	}
-
-	private static void recordWarnings(RelationalTransformation transformation, List<String> warnings) {
+	/** Stamps each warning with the unit, which the builder does not know, and keeps them. */
+	private static void recordWarnings(RelationalTransformation transformation,
+			List<Resource.Diagnostic> warnings, String unitName) {
 		if (warnings.isEmpty()) {
 			return;
 		}
 		EAnnotation annotation = EcoreFactory.eINSTANCE.createEAnnotation();
 		annotation.setSource(WARNINGS_ANNOTATION);
 		for (int i = 0; i < warnings.size(); i++) {
-			annotation.getDetails().put(String.valueOf(i), warnings.get(i));
+			Resource.Diagnostic warning = warnings.get(i);
+			annotation.getDetails().put(String.valueOf(i),
+					new SourcePosition(unitName, warning.getLine(), warning.getColumn())
+							+ ": " + warning.getMessage());
 		}
 		transformation.getEAnnotations().add(annotation);
 	}
