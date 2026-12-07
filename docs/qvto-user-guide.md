@@ -759,6 +759,39 @@ the name and the **link** decides it — a name no base declares is reported the
 compiled unit keeps the open name and `prepare` decides it, where the dependencies stand; `embed`
 decides it at `compile`.
 
+### 9.1.3 Names in the body of an object expression (#467)
+
+§8.2.1.24: the body of an object expression is there to populate the object, so an unqualified
+name on the **left** of an assignment is a property of that object:
+
+```qvto
+helper entry(key : String, value : String) : EStringToStringMapEntry {
+    return object EStringToStringMapEntry@t { key := key; value := value; };
+}
+```
+
+Both features are set from the parameters of the same name. Before #467 a name that was also a
+parameter, a variable or a model parameter in scope assigned to **that** instead: the run
+succeeded, nothing was reported, and the feature stayed unset — while a model parameter named
+`source` or `target`, which are feature names in many metamodels, was overwritten with the value.
+
+The **right** of an assignment is unchanged: there a name is read, and the variable it names is
+what it reads. That is what makes `key := key` fill the feature from the parameter.
+
+Two rules decide the left side, both lexical:
+
+- the innermost object expression body around the name wins over any scope outside it, so a
+  parameter, a module property or a model parameter of that name does not take the assignment;
+- a variable declared **inside** the body keeps its name, so `object T { var name := 'x'; name :=
+  name + '!'; }` is about the variable, not the feature.
+
+It applies where the object's class is known and declares a feature of that name. A name it has no
+feature of is the variable it names, as before; an `intermediate property` or a `tag` alias of the
+object is still resolved at run time, where the object stands.
+
+A mapping body populates `result` the same way, and there an unqualified name that is also a
+parameter still assigns the parameter — the counterpart of this is not fixed.
+
 ### 9.2 Execution Diagnostics
 
 `QvtoExecutionResult` contains diagnostics collected during execution:

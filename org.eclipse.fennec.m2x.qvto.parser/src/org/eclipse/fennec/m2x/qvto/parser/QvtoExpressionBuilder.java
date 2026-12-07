@@ -784,7 +784,8 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 	// §8.2.2.4: AssignExp — assignment as expression (e.g., inside if-then-endif)
 	@Override
 	public OclExpression visitAssignExp(QvtOParser.AssignExpContext ctx) {
-		OclExpression left = (OclExpression) visit(ctx.expression(0));
+		OclExpression left = objectBodyProperty(ctx.expression(0))
+				.orElseGet(() -> (OclExpression) visit(ctx.expression(0)));
 		OclExpression right = (OclExpression) visit(ctx.expression(1));
 
 		// var x := expr → combine into VariableInitExp with init
@@ -815,6 +816,36 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 		positionAt(ctx.getStart().getLine(), ctx.getStart().getCharPositionInLine());
 		checkAssignment(assign);
 		return assign;
+	}
+
+	/**
+	 * §8.2.1.24: the body of an object expression populates the object, so an unqualified name on
+	 * the left of an assignment is a property of that object, not a variable of that name in scope
+	 * outside the body (#467). The right-hand side is untouched: there the name is read, and the
+	 * variable it names is what it reads.
+	 *
+	 * @param ctx the left-hand side, as written
+	 * @return the property, or empty where the name is not one of the object's
+	 */
+	private Optional<OclExpression> objectBodyProperty(QvtOParser.ExpressionContext ctx) {
+		String name = bareName(ctx);
+		if (name == null) {
+			return Optional.empty();
+		}
+		return environment.objectBodyTarget(name)
+				.filter(target -> target.getType() instanceof EClass eClass
+						&& eClass.getEStructuralFeature(name) != null)
+				.map(target -> implicitProperty(target, name));
+	}
+
+	/** The single name of an expression that is nothing else, or {@code null}. */
+	private String bareName(QvtOParser.ExpressionContext ctx) {
+		if (ctx instanceof QvtOParser.PrimaryExpContext primary
+				&& primary.primaryExpression() instanceof QvtOParser.PathNameExpContext pathNameExp) {
+			List<String> segments = pathNameSegments(pathNameExp.pathName());
+			return segments.size() == 1 ? segments.get(0) : null;
+		}
+		return null;
 	}
 
 	/** A block written as braces alone, not {@code do { … }}. */
