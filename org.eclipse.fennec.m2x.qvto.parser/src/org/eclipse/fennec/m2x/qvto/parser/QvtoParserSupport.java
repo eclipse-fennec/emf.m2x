@@ -14,10 +14,13 @@
  */
 package org.eclipse.fennec.m2x.qvto.parser;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,6 +34,7 @@ import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EOperation;
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
@@ -103,6 +107,16 @@ public class QvtoParserSupport {
 			deferredProperties = new IdentityHashMap<>();
 
 	/**
+	 * Type names a unit that extends another could not resolve, kept for the link (#484).
+	 *
+	 * <p>An {@code intermediate class} of a base is a type of the extending unit (§8.2.1.4), and
+	 * the base is a stub while that unit parses, so the name is answered by
+	 * {@link #unresolvedAfterLink} — which also points what named it at the class it found.
+	 */
+	private final Map<OperationalTransformation, List<QvtoExpressionBuilder.UnresolvedType>>
+			deferredTypes = new IdentityHashMap<>();
+
+	/**
 	 * EAnnotation source used to mark stub modules that need link-time resolution.
 	 * Inline-defined modules (parsed in the same compilation unit) do NOT carry this
 	 * annotation, allowing the linker to distinguish stubs from forward declarations.
@@ -142,6 +156,7 @@ public class QvtoParserSupport {
 		diagnostics.addAll(misplacedLoopControl(result, builder.getNodePositions()));
 		diagnostics.addAll(illFormedOperations(result));
 		diagnostics.addAll(unknownProperties(result, builder.getUnknownProperties()));
+		diagnostics.addAll(unresolvedTypes(result, builder.getUnresolvedTypes()));
 		checkResolutionErrors(diagnostics);
 
 		// Kept with the transformation rather than returned: the parse signature is API, and the
@@ -205,14 +220,195 @@ public class QvtoParserSupport {
 	 *         nothing, or when this support did not parse this unit
 	 */
 	public List<Resource.Diagnostic> unresolvedAfterLink(OperationalTransformation unit) {
+		// The types first: a property was looked up in the stand-in for a type the parse could
+		// not place, and the class it stands for is the one that has to answer for it.
+		TypeBindings types = bindDeferredTypes(unit);
+		List<Resource.Diagnostic> unresolved = new ArrayList<>();
+		// A name still nowhere is an error only when there is nothing left to wait for. Compiling
+		// with `pin` or `rebind` leaves the bases unbound on purpose, and the name is answered
+		// when the unit is prepared and the binder has them (#484).
+		if (!types.unbound().isEmpty() && basesAreBound(unit)) {
+			types.unbound().forEach(name -> unresolved.add(unknownType(unit, name)));
+		}
+		unresolved.addAll(unresolvedProperties(unit, types.bound()));
+		return unresolved;
+	}
+
+	private List<Resource.Diagnostic> unresolvedProperties(OperationalTransformation unit,
+			Map<EClass, EClass> bound) {
 		// Kept, not taken: a transformation may be linked more than once, and a name that is
 		// still nowhere has to be reported every time, not only the first.
 		List<QvtoExpressionBuilder.UnknownProperty> deferred = deferredProperties.get(unit);
 		if (deferred == null) {
 			return List.of();
 		}
-		return deferred.stream().filter(candidate -> !isIntermediateProperty(unit, candidate))
+		return deferred.stream()
+				.filter(candidate -> !waitingForABase(candidate.owner(), bound))
+				.filter(candidate -> !declares(bound.getOrDefault(candidate.owner(), candidate.owner()),
+						candidate.name()))
+				.filter(candidate -> !isIntermediateProperty(unit, candidate))
 				.map(QvtoParserSupport::unknownProperty).map(Resource.Diagnostic.class::cast).toList();
+	}
+
+	/**
+	 * Whether the property was looked up in a stand-in no base has answered for yet: an empty
+	 * class declares nothing, and saying so would report every property of a type that is still
+	 * waiting for its base (#484).
+	 */
+	private static boolean waitingForABase(EClass owner, Map<EClass, EClass> bound) {
+		return !bound.containsKey(owner)
+				&& owner.getEAnnotation(QvtoUnitBuilder.DEFERRED_TYPE_ANNOTATION) != null;
+	}
+
+	/** Whether the class the name was looked up in declares it, once that class is known. */
+	private static boolean declares(EClass owner, String name) {
+		return owner.getEStructuralFeature(name) != null;
+	}
+
+	/** The diagnostic the parse prepared for that name, or one without a position for a unit it did not parse. */
+	private Resource.Diagnostic unknownType(OperationalTransformation unit, String name) {
+		List<QvtoExpressionBuilder.UnresolvedType> deferred = deferredTypes.get(unit);
+		if (deferred != null) {
+			for (QvtoExpressionBuilder.UnresolvedType candidate : deferred) {
+				if (candidate.name().equals(name)) {
+					return candidate.diagnostic();
+				}
+			}
+		}
+		return new ParseDiagnostic("Unknown type (" + name + ")",
+				ParseDiagnostic.UNKNOWN_POSITION, ParseDiagnostic.UNKNOWN_POSITION);
+	}
+
+	/** Whether every module this unit extends, and every module those extend, is resolved. */
+	private static boolean basesAreBound(Module module) {
+		for (ModuleImport imp : module.getModuleImport()) {
+			if (imp.getKind() != ImportKind.EXTENSION) {
+				continue;
+			}
+			Module base = imp.getImportedModule();
+			if (base == null || base.getEAnnotation(LINKER_STUB_ANNOTATION) != null
+					|| !basesAreBound(base)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Points the expressions that named a type the parse could not place at the intermediate class
+	 * the modules this unit extends declare (§8.2.1.4, #484).
+	 *
+	 * <p>Called by the linker and the compiler through {@link #unresolvedAfterLink}, and by the
+	 * unit binder once a prepared unit has its dependencies: a unit compiled with {@code pin} or
+	 * {@code rebind} keeps the stand-in, because binding it would point the stored document at a
+	 * module it does not carry. The stand-ins are marked in the document itself, so a unit this
+	 * support never parsed is bound just as well. Binding what is already bound does nothing.
+	 *
+	 * @param unit the unit, must not be {@code null}
+	 * @return what each stand-in was bound to, and the names no visible intermediate class carries
+	 */
+	public static TypeBindings bindDeferredTypes(OperationalTransformation unit) {
+		Objects.requireNonNull(unit, "unit must not be null");
+		List<EClass> visible = visibleIntermediateClasses(unit);
+		Map<EClass, EClass> bound = new IdentityHashMap<>();
+		Set<String> unbound = new LinkedHashSet<>();
+		Set<EObject> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+		Deque<EObject> queue = new ArrayDeque<>();
+		queue.add(unit);
+		while (!queue.isEmpty()) {
+			EObject next = queue.remove();
+			if (!seen.add(next)) {
+				continue;
+			}
+			for (EReference reference : next.eClass().getEAllReferences()) {
+				if (next.eIsSet(reference)) {
+					bindIn(next, reference, visible, bound, unbound, queue);
+				}
+			}
+		}
+		return new TypeBindings(bound, unbound);
+	}
+
+	private static void bindIn(EObject owner, EReference reference, List<EClass> visible,
+			Map<EClass, EClass> bound, Set<String> unbound, Deque<EObject> queue) {
+		if (!reference.isMany()) {
+			EClass resolved = standsFor(owner.eGet(reference), visible, bound, unbound);
+			if (resolved != null) {
+				owner.eSet(reference, resolved);
+			} else if (owner.eGet(reference) instanceof EObject target && entered(reference, target)) {
+				queue.add(target);
+			}
+			return;
+		}
+		@SuppressWarnings("unchecked")
+		List<EObject> values = (List<EObject>) owner.eGet(reference);
+		for (int i = 0; i < values.size(); i++) {
+			EClass resolved = standsFor(values.get(i), visible, bound, unbound);
+			if (resolved != null) {
+				values.set(i, resolved);
+			} else if (values.get(i) != null && entered(reference, values.get(i))) {
+				queue.add(values.get(i));
+			}
+		}
+	}
+
+	/**
+	 * The class a value stands for, if the value is a stand-in a visible intermediate class
+	 * answers for. A stand-in no class answers for is left where it is and its name noted.
+	 */
+	private static EClass standsFor(Object value, List<EClass> visible,
+			Map<EClass, EClass> bound, Set<String> unbound) {
+		if (!(value instanceof EClass placeholder)
+				|| placeholder.getEAnnotation(QvtoUnitBuilder.DEFERRED_TYPE_ANNOTATION) == null) {
+			return null;
+		}
+		EClass already = bound.get(placeholder);
+		if (already != null) {
+			return already;
+		}
+		for (EClass candidate : visible) {
+			if (candidate.getName().equals(placeholder.getName())) {
+				bound.put(placeholder, candidate);
+				return candidate;
+			}
+		}
+		unbound.add(placeholder.getName());
+		return null;
+	}
+
+	/**
+	 * What the unit holds, and what hangs off it belonging to no one else: a type expression such
+	 * as {@code Sequence(Tmp)} is made while the unit parses and is reached by reference, so a
+	 * stand-in can sit inside one. A metamodel classifier is contained by its package, and is not
+	 * entered.
+	 */
+	private static boolean entered(EReference reference, EObject target) {
+		return reference.isContainment() || (target.eContainer() == null && target.eResource() == null);
+	}
+
+	/**
+	 * What {@link #bindDeferredTypes} did.
+	 *
+	 * @param bound each stand-in that was replaced, and the class that replaced it
+	 * @param unbound the names no visible intermediate class carries
+	 */
+	public record TypeBindings(Map<EClass, EClass> bound, Set<String> unbound) {}
+
+	/**
+	 * §8.2.1.4: what a base declares, the unit that extends it declares too — and the base is a
+	 * stub until the link, so its intermediate classes are not in hand. Reporting now would
+	 * reject correct code, so a unit with a base defers the question (#484).
+	 */
+	private List<Resource.Diagnostic> unresolvedTypes(OperationalTransformation unit,
+			List<QvtoExpressionBuilder.UnresolvedType> candidates) {
+		if (candidates.isEmpty()) {
+			return List.of();
+		}
+		if (extendsAModule(unit)) {
+			deferredTypes.put(unit, List.copyOf(candidates));
+			return List.of();
+		}
+		return candidates.stream().map(QvtoExpressionBuilder.UnresolvedType::diagnostic).toList();
 	}
 
 	private static ParseDiagnostic unknownProperty(QvtoExpressionBuilder.UnknownProperty candidate) {

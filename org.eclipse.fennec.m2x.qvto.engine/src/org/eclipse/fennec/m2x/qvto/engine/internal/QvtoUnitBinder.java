@@ -35,6 +35,7 @@ import org.eclipse.fennec.m2x.model.qvtoperational.ModuleImport;
 import org.eclipse.fennec.m2x.model.qvtoperational.OperationalTransformation;
 import org.eclipse.fennec.m2x.qvto.api.QvtoBlackboxLibrary;
 import org.eclipse.fennec.m2x.qvto.api.QvtoBlackboxRegistry;
+import org.eclipse.fennec.m2x.qvto.parser.QvtoParserSupport;
 import org.eclipse.fennec.m2x.unit.api.UnitBinder;
 import org.eclipse.fennec.m2x.unit.api.UnitPrepareException;
 import org.eclipse.fennec.m2x.unit.compile.SignatureFingerprint;
@@ -121,6 +122,15 @@ final class QvtoUnitBinder implements UnitBinder {
 		bind(transformation, unit, dependencies, stubToResolved, new HashSet<>());
 		if (!stubToResolved.isEmpty()) {
 			linker.updateTransformationInstantiationRefs(transformation, stubToResolved);
+		}
+		// §8.2.1.4: a type name the parse left to the bases. A unit compiled with `pin` or
+		// `rebind` carries the stand-in rather than a reference into a module it does not hold,
+		// so this is where it is answered (#484).
+		Set<String> unknown = QvtoParserSupport.bindDeferredTypes(transformation).unbound();
+		if (!unknown.isEmpty()) {
+			throw new UnitPrepareException("'" + unit.getManifest().getQualifiedName()
+					+ "' names no type " + String.join(", ", unknown)
+					+ ": no module it extends declares it");
 		}
 	}
 

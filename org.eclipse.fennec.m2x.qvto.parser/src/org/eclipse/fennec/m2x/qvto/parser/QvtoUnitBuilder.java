@@ -108,6 +108,14 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 	static final String LINKER_STUB_ANNOTATION = "qvto.linker.stub";
 
 	/**
+	 * EAnnotation source marking the stand-in for a type name the parse could not place. The
+	 * class a module this unit extends declares answers for it once the bases stand, and the
+	 * mark is what tells a later phase — the link, or the binder of a prepared unit — which
+	 * classes are waiting for one (§8.2.1.4, #484).
+	 */
+	static final String DEFERRED_TYPE_ANNOTATION = "qvto.deferred.type";
+
+	/**
 	 * EAnnotation source for mapping-level 'refines' clause (§8.4.7, D40).
 	 * Used on MappingOperation (key: "refinedRelation") for engine-level resolution.
 	 * Rule is abstract in qvtbase, so we cannot create a stub — the engine resolves
@@ -157,6 +165,8 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 	private final List<Resource.Diagnostic> warnings = new ArrayList<>();
 	/** Properties that resolved nowhere, checked once the unit is complete (#430). */
 	private final List<QvtoExpressionBuilder.UnknownProperty> unknownProperties = new ArrayList<>();
+	/** Type names that resolved nowhere, checked once the unit is complete (#484). */
+	private final List<QvtoExpressionBuilder.UnresolvedType> unresolvedTypes = new ArrayList<>();
 	/** What this unit knows so far, shared with every expression builder it creates. */
 	private final QvtoScope scope;
 	private String intermediatePackageUri;
@@ -166,7 +176,7 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 		this.packageRegistry = packageRegistry;
 		this.environment = QvtoEnvironment.root();
 		this.scope = new QvtoScope(importedModuleStubs, localTypes, diagnostics, warnings, unknownProperties,
-				declaredPackages, definitions, mappingResults);
+				unresolvedTypes, declaredPackages, definitions, mappingResults);
 		this.expressionBuilder = new QvtoExpressionBuilder(environment, packageRegistry, scope);
 	}
 
@@ -2193,6 +2203,10 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 	}
 
 	/** @return the properties that resolved nowhere while the expressions were built (#430) */
+	List<QvtoExpressionBuilder.UnresolvedType> getUnresolvedTypes() {
+		return unresolvedTypes;
+	}
+
 	List<QvtoExpressionBuilder.UnknownProperty> getUnknownProperties() {
 		return unknownProperties;
 	}

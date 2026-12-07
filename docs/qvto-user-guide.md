@@ -749,9 +749,15 @@ it, while §8.2.1.1 gives the feature to `OperationalTransformation` and not to 
 transformation that extends the library reads them from there. Before #477 they parsed and were
 dropped in silence, so every read of them failed at run time.
 
-An `intermediate class` is not inherited yet (#484): its *name* is resolved while the unit parses, when
-the base is still a stub, so `object Tmp {}` against a base's intermediate class fails with
-`Unknown type (Tmp)`. Declare the class in the transformation that uses it.
+An `intermediate class` of a module you `extends` is yours as well (#484) — §8.2.1.4 names the
+imported *types* beside the operations. `object Tmp {}`, `var t : Tmp` and `Tmp.allInstances()`
+all name it, and an instance of it is intermediate data here too: it goes to no output model.
+
+Its *name* is resolved while the unit parses, when the base is still a stub, so the parse records
+the name and the **link** decides it — a name no base declares is reported there, as
+`Unknown type (Tmp)`. Compiling with `pin` or `rebind` leaves the bases unbound on purpose, so a
+compiled unit keeps the open name and `prepare` decides it, where the dependencies stand; `embed`
+decides it at `compile`.
 
 ### 9.2 Execution Diagnostics
 
