@@ -1190,6 +1190,9 @@ import statement the general way to name a unit and the `extends`/`access` the p
 both declarations end at one module, resolved and linked once (#478). A unit that is genuinely on
 its own import path is still reported, as `Circular import detected: X` at the declaration.
 
+The import statements of a file holding a `library` are that library's, so what a library imports
+is resolved — and reported when it cannot be — like any other unit's (#493).
+
 **Transformation instantiation:** `transform()` and `parallelTransform()` are called on one transformation instance and return a `Status`; `wait` is a module-level operation that takes the statuses to wait for:
 
 ```
