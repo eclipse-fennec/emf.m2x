@@ -759,7 +759,7 @@ the name and the **link** decides it — a name no base declares is reported the
 compiled unit keeps the open name and `prepare` decides it, where the dependencies stand; `embed`
 decides it at `compile`.
 
-### 9.1.3 Names in the body of an object expression (#467)
+### 9.1.3 Names in a body that populates an object (#467, #497)
 
 §8.2.1.24: the body of an object expression is there to populate the object, so an unqualified
 name on the **left** of an assignment is a property of that object:
@@ -789,8 +789,27 @@ It applies where the object's class is known and declares a feature of that name
 feature of is the variable it names, as before; an `intermediate property` or a `tag` alias of the
 object is still resolved at run time, where the object stands.
 
-A mapping body populates `result` the same way, and there an unqualified name that is also a
-parameter still assigns the parameter — the counterpart of this is not fixed.
+Three bodies populate an object, and the rule is the same in all of them (#497). §8.1.6 gives the
+long form of a mapping body as `population { object result : T { … } }`, so a mapping's population
+section — written out or with the `population` keyword — and its `end` section are object
+expressions on `result`; a constructor body populates what it constructs, which §8.2.1.13 binds to
+`result` as well.
+
+```qvto
+mapping Source::toT(name : String) : TargetElement { name := name; }   -- sets the feature
+constructor TargetElement::TargetElement(label : String) { label := label; }
+```
+
+Two neighbours are deliberately left alone. A mapping's `init` section runs before the result
+exists, so a name there is the parameter or the variable it names — as `result` is not yet bound,
+§8.2.1.17 falls through to `self`, and assigning a feature of an `in` model object fails loudly. A
+helper assigning to its own parameter writes the parameter, never a feature of `self`: writing to a
+parameter is legitimate, so the rule is about bodies that *populate*, not about every implicit
+target. A mapping with several results binds `result` to a tuple, which has no feature to take.
+
+Written-out assignments in these bodies are now type-checked like any other (§9.1.1), so
+`eSuperTypes += self.name` in a mapping body is a parse error, as `result.eSuperTypes += self.name`
+always was.
 
 ### 9.2 Execution Diagnostics
 

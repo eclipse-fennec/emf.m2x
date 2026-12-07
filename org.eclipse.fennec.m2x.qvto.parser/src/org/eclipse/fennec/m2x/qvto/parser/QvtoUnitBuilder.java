@@ -652,34 +652,39 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 	private MappingBody buildMappingBody(QvtOParser.MappingBodyContext ctx) {
 		MappingBody body = QVTO.createMappingBody();
 
-		// Init section
+		// §8.2.1.17: the init section runs before the result is instantiated, so an unqualified
+		// name there is none of its properties — it is the parameter or the variable it names
 		if (ctx.initSection() != null) {
 			for (OclExpression expr : expressionBuilder.blockContents(ctx.initSection().block())) {
 				body.getInitSection().add(expr);
 			}
 		}
 
-		// Population section (main body between init and end)
-		if (ctx.populationSection() != null) {
-			// §8.2.1.19: Explicit population keyword — content goes into body.content
-			for (OclExpression expr : expressionBuilder.blockContents(ctx.populationSection().block())) {
-				body.getContent().add(expr);
-			}
-		} else if (ctx.statementList() != null) {
-			for (QvtOParser.StatementContext stmtCtx : ctx.statementList().statement()) {
-				OclExpression expr = expressionBuilder.buildStatement(stmtCtx);
-				if (expr != null) {
+		// §8.1.6: "population { object result : T { … } }" is the long form of a mapping body, and
+		// the end section populates that same result (#497)
+		expressionBuilder.populating(environment.lookup("result").orElse(null), () -> {
+			// Population section (main body between init and end)
+			if (ctx.populationSection() != null) {
+				// §8.2.1.19: Explicit population keyword — content goes into body.content
+				for (OclExpression expr : expressionBuilder.blockContents(ctx.populationSection().block())) {
 					body.getContent().add(expr);
 				}
+			} else if (ctx.statementList() != null) {
+				for (QvtOParser.StatementContext stmtCtx : ctx.statementList().statement()) {
+					OclExpression expr = expressionBuilder.buildStatement(stmtCtx);
+					if (expr != null) {
+						body.getContent().add(expr);
+					}
+				}
 			}
-		}
 
-		// End section
-		if (ctx.endSection() != null) {
-			for (OclExpression expr : expressionBuilder.blockContents(ctx.endSection().block())) {
-				body.getEndSection().add(expr);
+			// End section
+			if (ctx.endSection() != null) {
+				for (OclExpression expr : expressionBuilder.blockContents(ctx.endSection().block())) {
+					body.getEndSection().add(expr);
+				}
 			}
-		}
+		});
 
 		return body;
 	}
@@ -806,10 +811,14 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 			QvtoEnvironment savedEnv = this.environment;
 			setupOperationEnvironment(constructor);
 
+			// §8.2.1.13: a constructor body populates the object it constructs, which is bound
+			// to 'result' (#497)
 			var body = QVTO.createConstructorBody();
-			for (OclExpression expr : expressionBuilder.blockContents(ctx.block())) {
-				body.getContent().add(expr);
-			}
+			expressionBuilder.populating(environment.lookup("result").orElse(null), () -> {
+				for (OclExpression expr : expressionBuilder.blockContents(ctx.block())) {
+					body.getContent().add(expr);
+				}
+			});
 			constructor.setBody(body);
 
 			this.environment = savedEnv;
@@ -2036,7 +2045,13 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 		// QvtoParserSupport#unknownProperties would otherwise reject it (#430).
 		Variable resultVar = OCL.createVariable();
 		resultVar.setName("result");
-		if (operation.getResult().size() == 1) {
+		if (operation instanceof Constructor && operation.getResult().isEmpty()) {
+			// §8.2.1.13: a constructor declares no result; what it constructs is of its context
+			// type, and the evaluator binds that to 'result' (#497)
+			if (operation.getContext() != null && operation.getContext().getEType() != null) {
+				resultVar.setType(operation.getContext().getEType());
+			}
+		} else if (operation.getResult().size() == 1) {
 			if (operation.getResult().get(0).getEType() != null) {
 				resultVar.setType(operation.getResult().get(0).getEType());
 			}
