@@ -175,7 +175,7 @@ final class QvtoUnitCompiler {
 		for (ModuleImport imp : module.getModuleImport()) {
 			Module imported = imp.getImportedModule();
 			if (imported != null && !QvtoLinker.isLinkerStub(imported) && imported.getName() != null) {
-				inline.put(imported.getName(), imported);
+				inline.put(QvtoLinker.unitName(imported.getName()), imported);
 			}
 		}
 		for (ModuleImport imp : new ArrayList<>(module.getModuleImport())) {
@@ -187,10 +187,11 @@ final class QvtoUnitCompiler {
 				resolveImports(imported, document, stubToResolved, visited, path, failures);
 				continue;
 			}
-			String name = imported.getName();
-			if (name == null) {
+			if (imported.getName() == null) {
 				continue;
 			}
+			// one spelling from here down: the dot-separated name a resolver takes (#494)
+			String name = QvtoLinker.unitName(imported.getName());
 			Module local = inline.get(name);
 			if (local != null) {
 				imp.setImportedModule(local);
@@ -231,7 +232,7 @@ final class QvtoUnitCompiler {
 	private void bind(ModuleImport imp, Module stub, QvtoUnit unit, CompiledUnit document,
 			Map<Module, Module> stubToResolved, Deque<String> path) throws QvtoParseException {
 		DependencyEntry entry = CompiledFactory.eINSTANCE.createDependencyEntry();
-		entry.setQualifiedName(stub.getName());
+		entry.setQualifiedName(QvtoLinker.unitName(stub.getName()));
 		entry.setMode(mode);
 		switch (mode) {
 			case EMBED -> {
@@ -283,7 +284,8 @@ final class QvtoUnitCompiler {
 		return compileDependency(unit, path).getManifest().getUnitFingerprint();
 	}
 
-	private Optional<QvtoUnit> resolveUnit(String qualifiedName) throws QvtoParseException {
+	private Optional<QvtoUnit> resolveUnit(String name) throws QvtoParseException {
+		String qualifiedName = QvtoLinker.unitName(name);
 		// D29: allow-list for unit modules, as in the linker
 		if (!policy.allowedUnitModules().isEmpty() && !policy.allowedUnitModules().contains(qualifiedName)) {
 			return Optional.empty();
@@ -309,7 +311,8 @@ final class QvtoUnitCompiler {
 		return referencedUnits;
 	}
 
-	private Optional<QvtoBlackboxLibrary> resolveBlackbox(String qualifiedName) {
+	private Optional<QvtoBlackboxLibrary> resolveBlackbox(String name) {
+		String qualifiedName = QvtoLinker.unitName(name);
 		if (policy.blackboxRegistry() == null) {
 			return Optional.empty();
 		}

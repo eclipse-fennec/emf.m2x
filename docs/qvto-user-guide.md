@@ -340,7 +340,10 @@ public class UtilitiesUnit implements QvtoUnitResolver {
 }
 ```
 
-The engine looks that up when it links `import my.company.Utilities;` — not before. It is deliberately not a whiteboard: a declarative reference would have to bind every resolver in the framework up front, and a static one would restart the engine, and drop its caches, each time one came or went.
+The engine looks that up when it links `import my.company.Utilities;` — and when it links
+`access my.company.Utilities` or `extends my.company.Utilities`, which name the same unit. A
+resolver is always asked for the dot-separated name, whichever separator the source writes (#494).
+Not before. It is deliberately not a whiteboard: a declarative reference would have to bind every resolver in the framework up front, and a static one would restart the engine, and drop its caches, each time one came or went.
 
 Outside OSGi the same thing happens through `ServiceLoader`, via `QvtoConfiguration.Builder.discoverUnitResolvers(true)` and a `META-INF/services` entry.
 
