@@ -213,10 +213,15 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 			}
 		}
 
+		// §8.4.1: the unit of this file, which the unit-level imports belong to. For a standalone
+		// library that is the library, not the wrapper below: the wrapper is dropped again when
+		// the library is imported somewhere, and took the imports with it (#493).
+		Library unitLibrary = null;
 		if (transformation == null) {
 			// Standalone library — wrap as transformation for uniform return type
 			if (!inlineLibraries.isEmpty()) {
 				Library firstLib = inlineLibraries.get(0);
+				unitLibrary = firstLib;
 				transformation = QVTO.createOperationalTransformation();
 				transformation.setName(firstLib.getName());
 				// Keep firstLib in inlineLibraries so it gets added as implicit import below
@@ -293,12 +298,13 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 		}
 
 		// Second pass: imports and top-level module elements
+		Module unitModule = unitLibrary != null ? unitLibrary : transformation;
 		for (QvtOParser.UnitElementContext elemCtx : ctx.unitElement()) {
 			if (elemCtx.qvtoImportDecl() != null) {
 				ModuleImport imp = visitQvtoImportDecl(elemCtx.qvtoImportDecl());
-				transformation.getModuleImport().add(imp);
+				unitModule.getModuleImport().add(imp);
 			} else if (elemCtx.accessDecl() != null) {
-				processAccessDecl(elemCtx.accessDecl(), transformation);
+				processAccessDecl(elemCtx.accessDecl(), unitModule);
 			} else if (elemCtx.moduleElement() != null) {
 				processModuleElement(elemCtx.moduleElement(), transformation);
 			}
