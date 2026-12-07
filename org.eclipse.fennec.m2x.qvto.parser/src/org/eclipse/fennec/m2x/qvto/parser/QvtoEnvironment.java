@@ -132,12 +132,13 @@ class QvtoEnvironment {
 	}
 
 	/**
-	 * Creates the scope of an object expression's body: its object variable is visible, and the
-	 * object being created — not an iterator around the expression — is the implicit target of an
-	 * unqualified name. Before #383 a named iterator of an enclosing collect took
-	 * {@code name := …} in {@code ids->collect(i | object EClass { name := … })}.
+	 * Creates the scope of a body that populates an object: an object expression's, a mapping's
+	 * population or end section on its result, or a constructor's (§8.1.6, §8.2.1.24). The object
+	 * variable is visible, and the object — not an iterator around the expression — is the
+	 * implicit target of an unqualified name. Before #383 a named iterator of an enclosing collect
+	 * took {@code name := …} in {@code ids->collect(i | object EClass { name := … })}.
 	 *
-	 * @param objectVariable the variable the object expression binds
+	 * @param objectVariable the variable bound to the object the body populates
 	 * @return a new child environment
 	 */
 	QvtoEnvironment nestedObjectBody(Variable objectVariable) {
@@ -184,8 +185,8 @@ class QvtoEnvironment {
 
 	/**
 	 * The object an unqualified name on the left of an assignment populates: that of the innermost
-	 * object expression body around it (§8.2.1.24, #467). A scope between the name and that body
-	 * declaring the name is the one it means, so a variable of the body itself keeps its name.
+	 * populating body around it (§8.2.1.24, #467; §8.1.6, #497). A scope between the name and that
+	 * body declaring the name is the one it means, so a variable of the body itself keeps its name.
 	 *
 	 * @param name the unqualified name, as written
 	 * @return the object variable, or empty where the name is a variable's or no body is in scope

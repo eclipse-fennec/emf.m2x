@@ -16,6 +16,7 @@ package org.eclipse.fennec.m2x.qvto.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -292,6 +293,8 @@ class QvtoEcoreCopyCallsTest extends AbstractQvtoEngineTest {
 	@Test
 	@DisplayName("#297: what EMF refuses is an error, not an exception out of execute")
 	void refusedAssignmentIsAnError() throws QvtoParseException {
+		// Reached through a variable the parser cannot type: written out, the assignment is a
+		// type error at parse, as the qualified result.eSuperTypes form always was (#497)
 		QvtoExecutionResult result = run("""
 				    main() {
 				        src.objectsOfType(EClass)->map toClass();
@@ -299,7 +302,8 @@ class QvtoEcoreCopyCallsTest extends AbstractQvtoEngineTest {
 				    mapping EClass::toClass() : EClass {
 				        name := self.name;
 				        if true then {
-				            eSuperTypes += self.name;
+				            var loose : OclAny := result;
+				            loose.eSuperTypes += self.name;
 				        } endif;
 				    }
 				}
@@ -308,6 +312,24 @@ class QvtoEcoreCopyCallsTest extends AbstractQvtoEngineTest {
 		assertTrue(result.diagnostics().stream()
 				.anyMatch(d -> d.getMessage().contains("Cannot assign to EClass::eSuperTypes")),
 				() -> "diagnostics: " + result.diagnostics());
+	}
+
+	@Test
+	@DisplayName("#497: the same assignment written unqualified is a type error at parse")
+	void refusedAssignmentWrittenUnqualifiedIsAParseError() {
+		QvtoParseException rejected = assertThrows(QvtoParseException.class, () -> run("""
+				    main() {
+				        src.objectsOfType(EClass)->map toClass();
+				    }
+				    mapping EClass::toClass() : EClass {
+				        name := self.name;
+				        eSuperTypes += self.name;
+				    }
+				}
+				""", emptyExtent()));
+
+		assertTrue(rejected.getMessage().contains("A String cannot be assigned to a OrderedSet(EClass)"),
+				rejected.getMessage());
 	}
 
 	// --- helpers ---

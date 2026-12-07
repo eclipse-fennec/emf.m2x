@@ -819,9 +819,10 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 	}
 
 	/**
-	 * §8.2.1.24: the body of an object expression populates the object, so an unqualified name on
-	 * the left of an assignment is a property of that object, not a variable of that name in scope
-	 * outside the body (#467). The right-hand side is untouched: there the name is read, and the
+	 * §8.2.1.24: a body that populates an object — an object expression's, and through §8.1.6 a
+	 * mapping's population section or a constructor's — makes an unqualified name on the left of
+	 * an assignment a property of that object, not a variable of that name in scope outside the
+	 * body (#467, #497). The right-hand side is untouched: there the name is read, and the
 	 * variable it names is what it reads.
 	 *
 	 * @param ctx the left-hand side, as written
@@ -836,6 +837,27 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 				.filter(target -> target.getType() instanceof EClass eClass
 						&& eClass.getEStructuralFeature(name) != null)
 				.map(target -> implicitProperty(target, name));
+	}
+
+	/**
+	 * Builds the contents of a body that populates an object: §8.1.6 makes a mapping's population
+	 * section an object expression on its result, and a constructor body populates its own, so an
+	 * unqualified name on the left of an assignment there is a property of it (#497).
+	 *
+	 * @param target the variable bound to the object the body populates; {@code null} builds in
+	 *        the scope as it stands
+	 * @param build what reads the body
+	 */
+	void populating(Variable target, Runnable build) {
+		QvtoEnvironment saved = this.environment;
+		if (target != null) {
+			this.environment = saved.nestedObjectBody(target);
+		}
+		try {
+			build.run();
+		} finally {
+			this.environment = saved;
+		}
 	}
 
 	/** The single name of an expression that is nothing else, or {@code null}. */
