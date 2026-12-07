@@ -290,17 +290,30 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 				// a collection target takes elements and collections of them (§8.2.2.11 flattening)
 				EClassifier element = valueType instanceof CollectionType given ? given.getElementType() : valueType;
 				if (!OclTypeRules.conformsTo(element, collection.getElementType())) {
-					support.addTypeFinding("A " + OclTypeRules.nameOf(valueType) + " cannot be assigned to a "
-							+ OclTypeRules.nameOf(target));
+					support.addTypeFinding("A " + describe(valueType, target) + " cannot be assigned to a "
+							+ describe(target, valueType));
 				}
 			} else if (valueType instanceof CollectionType) {
 				support.addTypeFinding("A " + OclTypeRules.nameOf(valueType)
 						+ " cannot be assigned to a single-valued " + OclTypeRules.nameOf(target));
 			} else if (!OclTypeRules.conformsTo(valueType, target)) {
-				support.addTypeFinding("A " + OclTypeRules.nameOf(valueType) + " cannot be assigned to a "
-						+ OclTypeRules.nameOf(target));
+				support.addTypeFinding("A " + describe(valueType, target) + " cannot be assigned to a "
+						+ describe(target, valueType));
 			}
 		}
+	}
+
+	/**
+	 * How a message names a type beside another: by its simple name, unless the other's reads the
+	 * same — "A Kind cannot be assigned to a Kind" leaves the reader none the wiser about which
+	 * two enumerations are meant (#451).
+	 */
+	private static String describe(EClassifier type, EClassifier other) {
+		String name = OclTypeRules.nameOf(type);
+		if (type.getEPackage() == null || !name.equals(OclTypeRules.nameOf(other))) {
+			return name;
+		}
+		return qualified(type);
 	}
 
 	/**
@@ -528,6 +541,16 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 			EnumLiteralExp enumExp = tryResolveEnumLiteral(segments);
 			if (enumExp != null) {
 				return enumExp;
+			}
+		}
+
+		if (segments.size() >= 3) {
+			// §7.5.7: in pkg::Enum::LITERAL the segments before the last name the enumeration
+			// and the last one of its literals. Read whole, the path was looked up as a type
+			// and reported as an unknown one, where the OCL engine resolves it (#451).
+			OclExpression literal = qualifiedEnumLiteral(segments);
+			if (literal != null) {
+				return literal;
 			}
 		}
 
@@ -2024,29 +2047,68 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 	}
 
 	EClassifier resolveClassifier(List<String> segments) {
+		EClassifier found = findClassifier(segments);
+		return found != null ? found : unresolvedName(String.join("::", segments));
+	}
+
+	/**
+	 * A classifier named by a path, without reporting a miss. §7.5.7: every segment but the last
+	 * names a package — by its name or its nsURI — each nested in the one before, and the last
+	 * is the classifier. Only a root package used to be matched, so a type of a nested package
+	 * was out of reach (#451).
+	 *
+	 * @return the classifier, or {@code null} if the path names none in scope
+	 */
+	private EClassifier findClassifier(List<String> segments) {
 		if (segments.size() == 1) {
-			String name = segments.get(0);
-			EClassifier found = findClassifier(name);
-			return found != null ? found : unresolvedName(name);
+			return findClassifier(segments.get(0));
 		}
-
 		String classifierName = segments.get(segments.size() - 1);
-		String packageName = String.join("::", segments.subList(0, segments.size() - 1));
+		for (EPackage pkg : packagesAlong(segments.subList(0, segments.size() - 1))) {
+			EClassifier found = pkg.getEClassifier(classifierName);
+			if (found != null) {
+				return found;
+			}
+		}
+		return null;
+	}
 
+	/**
+	 * The packages a path of package names reaches: the first segment among the declared
+	 * packages and the registry's, each further segment among the subpackages of what the
+	 * segment before reached.
+	 */
+	private List<EPackage> packagesAlong(List<String> path) {
+		List<EPackage> reached = new ArrayList<>();
+		for (EPackage pkg : declaredScope()) {
+			if (isNamed(pkg, path.get(0))) {
+				reached.add(pkg);
+			}
+		}
 		if (packageRegistry != null) {
 			for (Object key : packageRegistry.keySet().toArray()) {
 				EPackage pkg = packageRegistry.getEPackage((String) key);
-				if (pkg != null && (pkg.getName().equals(packageName)
-						|| pkg.getNsURI().equals(packageName))) {
-					EClassifier found = pkg.getEClassifier(classifierName);
-					if (found != null) {
-						return found;
-					}
+				if (pkg != null && isNamed(pkg, path.get(0)) && !reached.contains(pkg)) {
+					reached.add(pkg);
 				}
 			}
 		}
+		for (int segment = 1; segment < path.size(); segment++) {
+			List<EPackage> nested = new ArrayList<>();
+			for (EPackage pkg : reached) {
+				for (EPackage sub : pkg.getESubpackages()) {
+					if (isNamed(sub, path.get(segment))) {
+						nested.add(sub);
+					}
+				}
+			}
+			reached = nested;
+		}
+		return reached;
+	}
 
-		return unresolvedName(String.join("::", segments));
+	private static boolean isNamed(EPackage pkg, String segment) {
+		return segment.equals(pkg.getName()) || segment.equals(pkg.getNsURI());
 	}
 
 	/**
@@ -2902,27 +2964,69 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 		return createVariableExp(extVar);
 	}
 
+	/**
+	 * {@code Enum::LITERAL}, in the packages the unit declared. §8.4.8.1: "If the resolution rule
+	 * provides more than one result, the specification is erroneous" — two metamodels of one
+	 * transformation may each have a {@code Kind}, and the first declared used to win in silence,
+	 * which bound the literal to the wrong enumeration (#451).
+	 *
+	 * @return the literal expression, or {@code null} if no declared package has that literal
+	 */
 	private EnumLiteralExp tryResolveEnumLiteral(List<String> segments) {
 		String enumName = segments.get(0);
 		String literalName = segments.get(1);
+		EEnumLiteral first = null;
 		for (EPackage pkg : declaredScope()) {
-			EnumLiteralExp result = findEnumLiteralInPackage(pkg, enumName, literalName);
-			if (result != null) {
-				return result;
+			EEnumLiteral found = findEnumLiteralIn(pkg, enumName, literalName);
+			if (found == null || found == first) {
+				continue;
 			}
+			if (first != null) {
+				diagnostics.add(positions.at("Enumeration '" + enumName + "' is ambiguous: "
+						+ qualified(first.getEEnum()) + " and " + qualified(found.getEEnum())
+						+ "; qualify the literal with its package (§8.4.8.1)"));
+				break;
+			}
+			first = found;
 		}
-		return null;
+		return first != null ? enumLiteralExp(first) : null;
 	}
 
-	private static EnumLiteralExp findEnumLiteralInPackage(EPackage pkg,
-			String enumName, String literalName) {
+	/**
+	 * {@code pkg::Enum::LITERAL}: the enumeration named by every segment but the last, and that
+	 * last segment as one of its literals.
+	 *
+	 * @return the literal expression, the enumeration itself where the literal is unknown — the
+	 *         miss is reported — or {@code null} where the path names no enumeration
+	 */
+	private OclExpression qualifiedEnumLiteral(List<String> segments) {
+		EClassifier named = findClassifier(segments.subList(0, segments.size() - 1));
+		if (!(named instanceof EEnum eEnum)) {
+			return null;
+		}
+		String literalName = segments.get(segments.size() - 1);
+		EEnumLiteral literal = eEnum.getEEnumLiteral(literalName);
+		if (literal != null) {
+			return enumLiteralExp(literal);
+		}
+		diagnostics.add(positions.at("Unknown enumeration literal (" + String.join("::", segments) + ")"));
+		TypeExp placeholder = OCL.createTypeExp();
+		placeholder.setReferredType(eEnum);
+		return placeholder;
+	}
+
+	private static EnumLiteralExp enumLiteralExp(EEnumLiteral literal) {
+		EnumLiteralExp exp = OCL.createEnumLiteralExp();
+		exp.setReferredLiteral(literal);
+		return exp;
+	}
+
+	private static EEnumLiteral findEnumLiteralIn(EPackage pkg, String enumName, String literalName) {
 		for (EClassifier classifier : pkg.getEClassifiers()) {
 			if (classifier instanceof EEnum eEnum && eEnum.getName().equals(enumName)) {
 				EEnumLiteral literal = eEnum.getEEnumLiteral(literalName);
 				if (literal != null) {
-					EnumLiteralExp exp = OCL.createEnumLiteralExp();
-					exp.setReferredLiteral(literal);
-					return exp;
+					return literal;
 				}
 			}
 		}

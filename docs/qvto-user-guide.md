@@ -675,6 +675,8 @@ The prefix is deprecated since OCL 2.3 and goes in OCL 3.0 — §9.3 names the a
 
 **The parse error names the escape.** Where a keyword stands and a name would have been grammatical, the message says which escape to write: `[2:30] no viable alternative at input 'varx:String:=''.if' (if 'if' is meant as a name, write _'if' — §9.3)`. The word may be misplaced syntax instead, which is why the hint is phrased as a condition.
 
+**Qualified names** (§8.4.7, OCL §7.5.7, #451): a classifier is named through its package — `notes::Note` — and one of a nested package through the whole path, `root::sub::Item`. An enumeration literal is named the same way: `notes::Shade::RED` is the literal of `notes::Shade`, where `Shade::RED` names it as long as one declared metamodel has a `Shade`. Where two have one, §8.4.8.1 makes the short form erroneous — `Enumeration 'Kind' is ambiguous: p::Kind and q::Kind; qualify the literal with its package` — exactly as it already is for a type name, and the qualified form is then the only way to say which enumeration is meant. A path that names an enumeration but no literal of it says so: `Unknown enumeration literal (notes::Shade::GREEN)`, rather than reporting an unknown type.
+
 ### 9.1.1 Type Errors (#378)
 
 A transformation is type-checked when it is parsed, with the OCL rules (see the OCL user guide,
@@ -689,7 +691,11 @@ isElement(5)    -- query isElement(e : Element)   Argument 1 of isElement is a I
 if (5) then 1 else 2 endif                 -- The condition of an if is a Integer, not a Boolean
 transformation T(in s : String);           -- Model parameter 's' has the type 'String', which is no model type …
 var x : Shared := null;  -- Shared in two model types   Type 'Shared' is ambiguous: …
+h.kind := self.kind;     -- Kind in both metamodels      A p::Kind cannot be assigned to a q::Kind
 ```
+
+Where the two types read the same, the message qualifies both with their packages: "A Kind cannot
+be assigned to a Kind" names neither (#451).
 
 An element or a collection is a valid condition (§8.4.5(2)). A helper or query call is checked
 against its declaration wherever it stands; parameters with a default may be left out.
