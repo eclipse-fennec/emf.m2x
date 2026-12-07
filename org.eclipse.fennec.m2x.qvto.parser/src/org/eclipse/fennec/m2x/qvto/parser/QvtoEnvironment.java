@@ -46,23 +46,23 @@ class QvtoEnvironment {
 	 */
 	private final List<Variable> namedSources;
 	/**
-	 * Whether this scope is the body of an object expression, whose own object is the implicit
-	 * target of an unqualified name (§8.2.1.17, §8.2.2.24): no iterator around it is (#383).
+	 * The object this scope populates, where it is the body of an object expression: the implicit
+	 * target of an unqualified name (§8.2.1.17, §8.2.2.24), which no iterator around it is (#383).
 	 */
-	private final boolean implicitBarrier;
+	private final Variable objectTarget;
 
 	private QvtoEnvironment(QvtoEnvironment parent, Map<String, Variable> variables,
 			Variable implicitIterator) {
-		this(parent, variables, implicitIterator, List.of(), false);
+		this(parent, variables, implicitIterator, List.of(), null);
 	}
 
 	private QvtoEnvironment(QvtoEnvironment parent, Map<String, Variable> variables,
-			Variable implicitIterator, List<Variable> namedSources, boolean implicitBarrier) {
+			Variable implicitIterator, List<Variable> namedSources, Variable objectTarget) {
 		this.parent = parent;
 		this.variables = Map.copyOf(variables);
 		this.implicitIterator = implicitIterator;
 		this.namedSources = List.copyOf(namedSources);
-		this.implicitBarrier = implicitBarrier;
+		this.objectTarget = objectTarget;
 	}
 
 	/**
@@ -128,7 +128,7 @@ class QvtoEnvironment {
 			vars.put(v.getName(), v);
 			sources.add(v);
 		}
-		return new QvtoEnvironment(this, vars, null, sources, false);
+		return new QvtoEnvironment(this, vars, null, sources, null);
 	}
 
 	/**
@@ -144,7 +144,7 @@ class QvtoEnvironment {
 		Objects.requireNonNull(objectVariable, "objectVariable must not be null");
 		Map<String, Variable> vars = new LinkedHashMap<>();
 		vars.put(objectVariable.getName(), objectVariable);
-		return new QvtoEnvironment(this, vars, null, List.of(), true);
+		return new QvtoEnvironment(this, vars, null, List.of(), objectVariable);
 	}
 
 	/**
@@ -155,7 +155,7 @@ class QvtoEnvironment {
 	 */
 	List<Variable> lookupImplicitSources() {
 		List<Variable> sources = new ArrayList<>();
-		for (QvtoEnvironment scope = this; scope != null && !scope.implicitBarrier; scope = scope.parent) {
+		for (QvtoEnvironment scope = this; scope != null && scope.objectTarget == null; scope = scope.parent) {
 			if (scope.implicitIterator != null) {
 				sources.add(scope.implicitIterator);
 			}
@@ -178,6 +178,27 @@ class QvtoEnvironment {
 		}
 		if (parent != null) {
 			return parent.lookup(name);
+		}
+		return Optional.empty();
+	}
+
+	/**
+	 * The object an unqualified name on the left of an assignment populates: that of the innermost
+	 * object expression body around it (§8.2.1.24, #467). A scope between the name and that body
+	 * declaring the name is the one it means, so a variable of the body itself keeps its name.
+	 *
+	 * @param name the unqualified name, as written
+	 * @return the object variable, or empty where the name is a variable's or no body is in scope
+	 */
+	Optional<Variable> objectBodyTarget(String name) {
+		Objects.requireNonNull(name, "name must not be null");
+		for (QvtoEnvironment scope = this; scope != null; scope = scope.parent) {
+			if (scope.objectTarget != null) {
+				return Optional.of(scope.objectTarget);
+			}
+			if (scope.variables.containsKey(name)) {
+				return Optional.empty();
+			}
 		}
 		return Optional.empty();
 	}
