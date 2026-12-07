@@ -14,9 +14,11 @@
  */
 package org.eclipse.fennec.m2x.qvto.engine.internal;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -372,19 +374,16 @@ public class QvtoOperationProvider implements OclOperationProvider {
 
 		addModuleOperations(ops, moduleClass, null);
 
-		// Also export operations from imported modules (§8.1.4 Library access)
-		for (ModuleImport mi : transformation.getModuleImport()) {
-			Module importedModule = mi.getImportedModule();
-			if (importedModule != null) {
-				EClass importedModuleClass = QvtoOperationResolver.findModuleClassIn(importedModule);
-				if (importedModuleClass != null) {
-					// §8.4: selective visibility via importedNames
-					Set<String> visibleNames = mi.getImportedNames().isEmpty()
-							? null  // null = all visible
-							: Set.copyOf(mi.getImportedNames());
-					addModuleOperations(ops, importedModuleClass, visibleNames);
-				}
-			}
+		// Also export operations from imported modules (§8.1.4 Library access), and from the
+		// modules those import in turn: §8.2.1.4 makes an imported module's operations the
+		// importing module's own, so they travel on with it. Breadth first and every module
+		// once — a diamond or a cycle in the import graph is walked a single time (#492).
+		Set<Module> seen = new HashSet<>();
+		seen.add(transformation);
+		Deque<Module> queue = new ArrayDeque<>();
+		exportImports(ops, transformation, true, seen, queue);
+		while (!queue.isEmpty()) {
+			exportImports(ops, queue.remove(), false, seen, queue);
 		}
 
 		// §8.3.6: Transformation instance operations
@@ -547,6 +546,41 @@ public class QvtoOperationProvider implements OclOperationProvider {
 					}
 					return null;
 				}));
+	}
+
+	/**
+	 * Exports the operations of the modules one module imports, and queues those modules for
+	 * their own imports.
+	 *
+	 * <p>§8.4 selective visibility — {@code from X import a, b;} — is applied to what the unit
+	 * being executed imports itself, which is what that declaration speaks about. It is not
+	 * carried further down: the operations go into one flat table for the whole execution, so
+	 * narrowing a deeper module would take its operations away from the module that imports it
+	 * in full and calls them in its own body.
+	 *
+	 * @param ops the operations list to add to
+	 * @param module the module whose imports to export
+	 * @param selective whether a selective import of this module narrows what it exports
+	 * @param seen the modules already exported, added to here
+	 * @param queue the modules still to walk, added to here
+	 */
+	private void exportImports(List<OclOperation> ops, Module module, boolean selective,
+			Set<Module> seen, Deque<Module> queue) {
+		for (ModuleImport mi : module.getModuleImport()) {
+			Module importedModule = mi.getImportedModule();
+			if (importedModule == null || !seen.add(importedModule)) {
+				continue;
+			}
+			EClass importedModuleClass = QvtoOperationResolver.findModuleClassIn(importedModule);
+			if (importedModuleClass != null) {
+				List<String> importedNames = mi.getImportedNames();
+				Set<String> visibleNames = selective && !importedNames.isEmpty()
+						? Set.copyOf(importedNames)
+						: null;  // null = all visible
+				addModuleOperations(ops, importedModuleClass, visibleNames);
+			}
+			queue.add(importedModule);
+		}
 	}
 
 	/**

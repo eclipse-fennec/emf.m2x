@@ -14,7 +14,9 @@
  */
 package org.eclipse.fennec.m2x.qvto.engine.internal;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -118,34 +120,56 @@ class QvtoOperationResolver {
 		// 1. Index main transformation module class
 		EClass moduleClass = findModuleClass();
 		if (moduleClass != null) {
-			for (EOperation op : moduleClass.getEOperations()) {
-				if (op instanceof ImperativeOperation impOp) {
-					index.computeIfAbsent(op.getName(), k -> new ArrayList<>()).add(impOp);
-				}
-			}
+			addOperations(moduleClass, null, index);
 		}
-		// 2. Index imported modules (§8.1.4: library operations accessible via import)
-		for (ModuleImport mi : transformation.getModuleImport()) {
-			Module importedModule = mi.getImportedModule();
-			if (importedModule != null) {
-				List<String> importedNames = mi.getImportedNames();
-				Set<String> importedNameSet = importedNames.isEmpty()
-						? null : new HashSet<>(importedNames);
-				EClass importedModuleClass = findModuleClassIn(importedModule);
-				if (importedModuleClass != null) {
-					for (EOperation op : importedModuleClass.getEOperations()) {
-						if (op instanceof ImperativeOperation impOp) {
-							// §8.4: selective visibility — only allow named operations
-							if (importedNameSet != null && !importedNameSet.contains(op.getName())) {
-								continue;
-							}
-							index.computeIfAbsent(op.getName(), k -> new ArrayList<>()).add(impOp);
-						}
-					}
-				}
-			}
+		// 2. Index imported modules (§8.1.4: library operations accessible via import), and the
+		// modules those import in turn: §8.2.1.4 makes an imported module's operations the
+		// importing module's own, so they travel with it. Breadth first and every module once —
+		// a diamond or a cycle in the import graph is walked a single time (#492).
+		Set<Module> seen = new HashSet<>();
+		seen.add(transformation);
+		Deque<Module> queue = new ArrayDeque<>();
+		indexImports(transformation, true, index, seen, queue);
+		while (!queue.isEmpty()) {
+			indexImports(queue.remove(), false, index, seen, queue);
 		}
 		return index;
+	}
+
+	/**
+	 * Indexes the modules one module imports and queues them for their own imports.
+	 *
+	 * <p>§8.4 selective visibility — {@code from X import a, b;} — is applied to what the unit
+	 * being executed imports itself, which is what the declaration speaks about. It is not
+	 * carried further down: the index is one flat table for the whole execution, so narrowing a
+	 * deeper module would take its operations away from the module that imports it in full.
+	 */
+	private void indexImports(Module module, boolean selective,
+			Map<String, List<ImperativeOperation>> index, Set<Module> seen, Deque<Module> queue) {
+		for (ModuleImport mi : module.getModuleImport()) {
+			Module imported = mi.getImportedModule();
+			if (imported == null || !seen.add(imported)) {
+				continue;
+			}
+			List<String> importedNames = mi.getImportedNames();
+			Set<String> visible = selective && !importedNames.isEmpty() ? Set.copyOf(importedNames) : null;
+			EClass importedModuleClass = findModuleClassIn(imported);
+			if (importedModuleClass != null) {
+				addOperations(importedModuleClass, visible, index);
+			}
+			queue.add(imported);
+		}
+	}
+
+	/** Adds the module class's imperative operations, those {@code visible} names if given. */
+	private static void addOperations(EClass moduleClass, Set<String> visible,
+			Map<String, List<ImperativeOperation>> index) {
+		for (EOperation op : moduleClass.getEOperations()) {
+			if (op instanceof ImperativeOperation impOp
+					&& (visible == null || visible.contains(op.getName()))) {
+				index.computeIfAbsent(op.getName(), k -> new ArrayList<>()).add(impOp);
+			}
+		}
 	}
 
 	/**
