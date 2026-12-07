@@ -96,14 +96,13 @@ public class QvtoLinker {
 	 * @throws QvtoParseException if a required import cannot be resolved or parsed
 	 */
 	public void link(OperationalTransformation transformation) throws QvtoParseException {
-		Map<Module, Module> stubToResolved = new HashMap<>();
-		Set<String> visited = new HashSet<>();
-		visited.add(transformation.getName());
-		linkUnit(transformation, visited, stubToResolved);
+		LinkRun run = new LinkRun();
+		run.path.add(transformation.getName());
+		linkUnit(transformation, run);
 
 		// Update TransformationInstantiationExp references from stubs to resolved modules
-		if (!stubToResolved.isEmpty()) {
-			updateTransformationInstantiationRefs(transformation, stubToResolved);
+		if (!run.stubToResolved.isEmpty()) {
+			updateTransformationInstantiationRefs(transformation, run.stubToResolved);
 		}
 
 		// §8.2.1.4: a name the parse could not place may be an intermediate property of a module
@@ -122,17 +121,15 @@ public class QvtoLinker {
 	 * Links the modules of one unit: the given one and those defined inline beside it, whose
 	 * declarations stand in the same source and so are reported together.
 	 */
-	private void linkUnit(Module module, Set<String> visited,
-			Map<Module, Module> stubToResolved) throws QvtoParseException {
+	private void linkUnit(Module module, LinkRun run) throws QvtoParseException {
 		LinkDiagnostics failures = new LinkDiagnostics();
-		linkModule(module, visited, stubToResolved, failures);
+		linkModule(module, run, failures);
 		if (failures.hasErrors()) {
 			throw new QvtoParseException(failures.message(), failures.cause(), failures.getDiagnostics());
 		}
 	}
 
-	private void linkModule(Module module, Set<String> visited,
-			Map<Module, Module> stubToResolved, LinkDiagnostics failures) {
+	private void linkModule(Module module, LinkRun run, LinkDiagnostics failures) {
 		// Build index of inline-defined (non-stub) modules for local resolution.
 		// When the parser encounters "library Foo() { ... }" and "access Foo" in
 		// the same compilation unit, it creates both an inline Library AND a stub.
@@ -156,8 +153,13 @@ public class QvtoLinker {
 			if (!isLinkerStub(imported)) {
 				// Already resolved (e.g. inline library from same parse unit)
 				String name = imported.getName();
-				if (name != null && visited.add(name)) {
-					linkModule(imported, visited, stubToResolved, failures);
+				if (name != null && run.resolved.putIfAbsent(name, imported) == null) {
+					run.path.add(name);
+					try {
+						linkModule(imported, run, failures);
+					} finally {
+						run.path.remove(name);
+					}
 				}
 				continue;
 			}
@@ -167,15 +169,17 @@ public class QvtoLinker {
 				continue;
 			}
 
-			// Cycle detection
-			if (!visited.add(qualifiedName)) {
+			// A cycle is a name already on the way here, not one met before: a unit named twice
+			// in the same module — `import X;` beside `extends X` — is one import, not a cycle
+			// (§8.4.1, #478).
+			if (run.path.contains(qualifiedName)) {
 				failures.add("Circular import detected: " + qualifiedName, policy.parserSupport().positionOf(imp),
 						null);
 				continue;
 			}
 
 			try {
-				linkImport(imp, imported, qualifiedName, inlineModules, visited, stubToResolved, failures);
+				linkImport(imp, imported, qualifiedName, inlineModules, run, failures);
 			} catch (QvtoParseException failure) {
 				// Placed at this declaration even when the failure lies deeper, in an imported
 				// unit's own imports: this is the line the unit being linked can change.
@@ -262,22 +266,39 @@ public class QvtoLinker {
 	}
 
 	private void linkImport(ModuleImport imp, Module stub, String qualifiedName,
-			Map<String, Module> inlineModules, Set<String> visited, Map<Module, Module> stubToResolved,
-			LinkDiagnostics failures) throws QvtoParseException {
+			Map<String, Module> inlineModules, LinkRun run, LinkDiagnostics failures)
+			throws QvtoParseException {
 		// Try inline-defined modules first (same compilation unit)
-		Module resolved = inlineModules.get(qualifiedName);
-		if (resolved != null) {
-			stubToResolved.put(stub, resolved);
-			imp.setImportedModule(resolved);
-			if (!resolved.isIsBlackbox()) {
-				// the same source: its declarations are reported with this unit's own
-				linkModule(resolved, visited, stubToResolved, failures);
+		Module inline = inlineModules.get(qualifiedName);
+		if (inline != null) {
+			bind(imp, stub, inline, run);
+			if (run.resolved.putIfAbsent(qualifiedName, inline) == null && !inline.isIsBlackbox()) {
+				run.path.add(qualifiedName);
+				try {
+					// the same source: its declarations are reported with this unit's own
+					linkModule(inline, run, failures);
+				} finally {
+					run.path.remove(qualifiedName);
+				}
 			}
 			return;
 		}
 
+		// §8.4.1: the import statement makes a unit visible and "is not always necessary" — an
+		// extends or access of the same unit names it too. Both declarations are bound to the
+		// one module, which is resolved and linked once (#478).
+		Module known = run.resolved.get(qualifiedName);
+		if (known != null) {
+			bind(imp, stub, known, run);
+			return;
+		}
+		if (run.failed.contains(qualifiedName)) {
+			// one import, so one failure: the first declaration of this name already reported it
+			return;
+		}
+
 		// Try unit resolvers
-		resolved = resolveModule(qualifiedName);
+		Module resolved = resolveModule(qualifiedName);
 
 		// Fallback: try blackbox registry
 		if (resolved == null) {
@@ -285,22 +306,50 @@ public class QvtoLinker {
 		}
 
 		if (resolved == null) {
+			run.failed.add(qualifiedName);
 			throw new QvtoParseException("Cannot resolve import: " + qualifiedName);
 		}
 
 		// Track stub→resolved mapping for TransformationInstantiationExp updates
-		stubToResolved.put(stub, resolved);
-		imp.setImportedModule(resolved);
+		bind(imp, stub, resolved, run);
+		run.resolved.put(qualifiedName, resolved);
 
 		// Recursively link the imported module's own imports
 		// (blackbox modules have no own imports, but regular modules may)
-		if (!resolved.isIsBlackbox()) {
-			try {
-				linkUnit(resolved, visited, stubToResolved);
-			} catch (QvtoParseException failure) {
-				throw new QvtoParseException("In import '" + qualifiedName + "': " + failure.getMessage(), failure);
-			}
+		if (resolved.isIsBlackbox()) {
+			return;
 		}
+		run.path.add(qualifiedName);
+		try {
+			linkUnit(resolved, run);
+		} catch (QvtoParseException failure) {
+			throw new QvtoParseException("In import '" + qualifiedName + "': " + failure.getMessage(), failure);
+		} finally {
+			run.path.remove(qualifiedName);
+		}
+	}
+
+	/** The declaration points at the module, and the stub it carried is noted as replaced. */
+	private static void bind(ModuleImport imp, Module stub, Module module, LinkRun run) {
+		run.stubToResolved.put(stub, module);
+		imp.setImportedModule(module);
+	}
+
+	/**
+	 * What one link carries down the import graph.
+	 *
+	 * <p>{@code path} holds the names on the way to the module being linked, so that a cycle is
+	 * a name met again on the same descent; {@code resolved} holds every module this link has
+	 * already produced, by the name it was imported under, so that a unit named by more than one
+	 * declaration is resolved and linked once and all of them share it; {@code failed} holds the
+	 * names no resolver knew, so that one missing unit is reported once however often it is
+	 * named (#478).
+	 */
+	private static final class LinkRun {
+		private final Set<String> path = new HashSet<>();
+		private final Map<String, Module> resolved = new HashMap<>();
+		private final Set<String> failed = new HashSet<>();
+		private final Map<Module, Module> stubToResolved = new HashMap<>();
 	}
 
 	/**
