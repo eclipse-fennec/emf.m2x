@@ -1182,6 +1182,11 @@ import my.lib.StringUtils;
 from my.lib.StringUtils import capitalize, slugify;
 ```
 
+`import X;` beside `extends X` or `access X` is the regular form, not a cycle: §8.4.1 makes the
+import statement the general way to name a unit and the `extends`/`access` the particular one, and
+both declarations end at one module, resolved and linked once (#478). A unit that is genuinely on
+its own import path is still reported, as `Circular import detected: X` at the declaration.
+
 **Transformation instantiation:** `transform()` and `parallelTransform()` are called on one transformation instance and return a `Status`; `wait` is a module-level operation that takes the statuses to wait for:
 
 ```
