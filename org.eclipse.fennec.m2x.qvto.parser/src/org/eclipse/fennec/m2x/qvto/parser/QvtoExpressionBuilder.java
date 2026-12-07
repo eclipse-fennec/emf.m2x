@@ -25,6 +25,7 @@ import java.util.Set;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
+import org.eclipse.emf.ecore.EAnnotation;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EClassifier;
@@ -137,6 +138,8 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 	private final List<Resource.Diagnostic> warnings;
 	/** Properties that resolved nowhere, checked again once the unit is complete (#430). */
 	private final List<UnknownProperty> unknownProperties;
+	/** Type names that resolved nowhere, decided once the unit is complete (#66, #484). */
+	private final List<UnresolvedType> unresolvedTypes;
 
 	/**
 	 * Where the visitor currently is, for problems found while building rather than while reading
@@ -393,6 +396,7 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 		this.diagnostics = scope.diagnostics();
 		this.warnings = scope.warnings();
 		this.unknownProperties = scope.unknownProperties();
+		this.unresolvedTypes = scope.unresolvedTypes();
 		this.importedModuleStubs = scope.importedModuleStubs();
 		this.environment = Objects.requireNonNull(environment,
 				"environment must not be null");
@@ -2112,11 +2116,6 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 	}
 
 	/**
-	 * Records a type name that resolved nowhere and returns a placeholder so the rest
-	 * of the visit does not run into a {@code null}. The unit is rejected once it has
-	 * been visited — see {@link #getDiagnostics()} (#66).
-	 */
-	/**
 	 * A simple type name — a typedef, a class of a declared package, or a name of the QVT-O
 	 * standard library — without reporting a miss.
 	 *
@@ -2153,12 +2152,52 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 		return exp;
 	}
 
-		private EClassifier unresolvedName(String name) {
-		diagnostics.add(positions.at("Unknown type (" + name + ")"));
+	/**
+	 * Records a type name that resolved nowhere and returns the stand-in the rest of the visit
+	 * uses in its place, so that it does not run into a {@code null} (#66).
+	 *
+	 * @param name the name as written
+	 * @return the stand-in, one per name in this unit
+	 */
+	private EClassifier unresolvedName(String name) {
+		EClassifier met = deferredType(name);
+		if (met != null) {
+			// One stand-in per name in a unit, so that two mentions of the same unknown type are
+			// the same type — `var t : Tmp := object Tmp {}` conforms — and one binding at the
+			// link answers both (#484).
+			return met;
+		}
 		EClass placeholder = EcoreFactory.eINSTANCE.createEClass();
 		placeholder.setName(name);
+		EAnnotation mark = EcoreFactory.eINSTANCE.createEAnnotation();
+		mark.setSource(QvtoUnitBuilder.DEFERRED_TYPE_ANNOTATION);
+		placeholder.getEAnnotations().add(mark);
+		// Not reported here: the name may be an intermediate class of a module this unit extends,
+		// which is a stub while the unit parses and carries no classifiers yet. The unit decides
+		// once it is complete, and defers to the link where it has a base (§8.2.1.4, #484).
+		unresolvedTypes.add(new UnresolvedType(name, placeholder,
+				positions.at("Unknown type (" + name + ")")));
 		return placeholder;
 	}
+
+	/** The stand-in this unit already made for that name, if it made one (#484). */
+	private EClassifier deferredType(String name) {
+		for (UnresolvedType met : unresolvedTypes) {
+			if (met.name().equals(name)) {
+				return met.placeholder();
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * A type name that resolved nowhere when the expression naming it was built.
+	 *
+	 * @param name the name as written
+	 * @param placeholder what stands in its place until the name is known
+	 * @param diagnostic what to report if it never is, at the name
+	 */
+	record UnresolvedType(String name, EClass placeholder, Resource.Diagnostic diagnostic) {}
 
 	/**
 	 * Returns the diagnostics collected while building expressions (#66).
@@ -2953,6 +2992,11 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 	private OclExpression resolveImplicitProperty(String name) {
 		// Try to resolve as a classifier (type reference) first
 		EClassifier classifier = findInDeclaredPackages(name);
+		if (classifier == null) {
+			// A name that is nowhere yet may be an intermediate class of a module this unit
+			// extends — Tmp.allInstances() names a type, not a variable (§8.2.1.4, #484)
+			classifier = deferredType(name);
+		}
 		if (classifier != null) {
 			TypeExp typeExp = OCL.createTypeExp();
 			typeExp.setReferredType(classifier);

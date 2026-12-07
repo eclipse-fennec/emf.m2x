@@ -59,6 +59,7 @@ record QvtoScope(
 		List<Resource.Diagnostic> diagnostics,
 		List<Resource.Diagnostic> warnings,
 		List<QvtoExpressionBuilder.UnknownProperty> unknownProperties,
+		List<QvtoExpressionBuilder.UnresolvedType> unresolvedTypes,
 		Set<EPackage> declaredPackages,
 		List<AbstractExpressionBuilder.Definition> definitions,
 		Map<String, List<EClassifier>> mappingResults) {
@@ -69,6 +70,7 @@ record QvtoScope(
 		Objects.requireNonNull(diagnostics, "diagnostics must not be null");
 		Objects.requireNonNull(warnings, "warnings must not be null");
 		Objects.requireNonNull(unknownProperties, "unknownProperties must not be null");
+		Objects.requireNonNull(unresolvedTypes, "unresolvedTypes must not be null");
 		Objects.requireNonNull(declaredPackages, "declaredPackages must not be null");
 		Objects.requireNonNull(definitions, "definitions must not be null");
 		Objects.requireNonNull(mappingResults, "mappingResults must not be null");

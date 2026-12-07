@@ -179,6 +179,8 @@ public class QvtoEvaluator {
 	private Map<CollectionKind, Class<?>> collectionClasses;
 	/** The classes whose ambiguous extent was reported already (#337). */
 	private final Set<EClass> ambiguousClasses = new LinkedHashSet<>();
+	/** The intermediate classes of this run: the unit's own and those of the modules it extends. */
+	private Set<EClass> intermediateClasses;
 	/** Per operation: its in, inout and out parameters (#336). */
 	private final Map<ImperativeOperation, List<VarParameter>> formalParameters = new IdentityHashMap<>();
 	/** Per operation: whether it has out or inout parameters (#336). */
@@ -1591,6 +1593,19 @@ public class QvtoEvaluator {
 		extent.add(eObject);
 	}
 
+	/**
+	 * §8.2.1.4: an {@code intermediate class} of a module this unit extends is the unit's own, so
+	 * an instance of it is intermediate data here as well (#484). Asked once: this decides where
+	 * every created object goes.
+	 */
+	private Set<EClass> intermediateClasses() {
+		if (intermediateClasses == null) {
+			intermediateClasses = Collections.newSetFromMap(new IdentityHashMap<>());
+			intermediateClasses.addAll(QvtoParserSupport.visibleIntermediateClasses(transformation));
+		}
+		return intermediateClasses;
+	}
+
 	private void addToExtent(EObject eObject, String extentName) {
 		if (extentName != null) {
 			QvtoModelExtent extent = extentManager.getExtent(extentName);
@@ -1606,7 +1621,7 @@ public class QvtoEvaluator {
 				return;
 			}
 		}
-		if (transformation.getIntermediateClass().contains(eObject.eClass())) {
+		if (intermediateClasses().contains(eObject.eClass())) {
 			// §8.1.10: intermediate data does not exist outside the transformation — it goes to
 			// no output model unless an extent is named (#337)
 			extentManager.intermediateData().add(eObject);
