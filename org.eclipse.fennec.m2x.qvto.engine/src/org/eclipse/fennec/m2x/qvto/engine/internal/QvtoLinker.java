@@ -138,7 +138,7 @@ public class QvtoLinker {
 		for (ModuleImport imp : module.getModuleImport()) {
 			Module imported = imp.getImportedModule();
 			if (imported != null && !isLinkerStub(imported) && imported.getName() != null) {
-				inlineModules.put(imported.getName(), imported);
+				inlineModules.put(unitName(imported.getName()), imported);
 			}
 		}
 
@@ -152,7 +152,7 @@ public class QvtoLinker {
 			// libraries with body) do NOT have this annotation and are already resolved.
 			if (!isLinkerStub(imported)) {
 				// Already resolved (e.g. inline library from same parse unit)
-				String name = imported.getName();
+				String name = imported.getName() == null ? null : unitName(imported.getName());
 				if (name != null && run.resolved.putIfAbsent(name, imported) == null) {
 					run.path.add(name);
 					try {
@@ -164,10 +164,10 @@ public class QvtoLinker {
 				continue;
 			}
 
-			String qualifiedName = imported.getName();
-			if (qualifiedName == null) {
+			if (imported.getName() == null) {
 				continue;
 			}
+			String qualifiedName = unitName(imported.getName());
 
 			// A cycle is a name already on the way here, not one met before: a unit named twice
 			// in the same module — `import X;` beside `extends X` — is one import, not a cycle
@@ -329,6 +329,19 @@ public class QvtoLinker {
 		}
 	}
 
+	/**
+	 * The name a unit is resolved by. §8.4.7 writes a scoped name with {@code ::} and an import
+	 * statement with {@code .}, so one unit can be named both ways in one source;
+	 * {@link QvtoUnitResolver} takes "the dot-separated qualified name", and so do the
+	 * allow-lists and the dependency entries of a compiled unit (#494).
+	 *
+	 * @param qualifiedName a unit name as a declaration spelled it, must not be {@code null}
+	 * @return that name dot-separated
+	 */
+	static String unitName(String qualifiedName) {
+		return qualifiedName.replace("::", ".");
+	}
+
 	/** The declaration points at the module, and the stub it carried is noted as replaced. */
 	private static void bind(ModuleImport imp, Module stub, Module module, LinkRun run) {
 		run.stubToResolved.put(stub, module);
@@ -374,7 +387,8 @@ public class QvtoLinker {
 		}
 	}
 
-	private Module resolveModule(String qualifiedName) throws QvtoParseException {
+	private Module resolveModule(String name) throws QvtoParseException {
+		String qualifiedName = unitName(name);
 		// D29: Allow-list enforcement for unit modules
 		if (!policy.allowedUnitModules().isEmpty() && !policy.allowedUnitModules().contains(qualifiedName)) {
 			return null;
@@ -402,7 +416,8 @@ public class QvtoLinker {
 	 * Resolves a blackbox library by qualified name and creates a synthetic
 	 * {@link Library} module with blackbox operations as EOperations.
 	 */
-	Module resolveBlackboxModule(String qualifiedName) {
+	Module resolveBlackboxModule(String name) {
+		String qualifiedName = unitName(name);
 		if (policy.blackboxRegistry() == null) {
 			return null;
 		}
