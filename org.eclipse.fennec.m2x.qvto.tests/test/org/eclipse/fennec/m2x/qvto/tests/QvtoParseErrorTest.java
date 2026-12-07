@@ -17,6 +17,9 @@ package org.eclipse.fennec.m2x.qvto.tests;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.stream.Collectors;
 
 import org.eclipse.fennec.m2x.qvto.api.QvtoParseException;
 import org.junit.jupiter.api.Test;
@@ -83,6 +86,42 @@ class QvtoParseErrorTest extends AbstractQvtoParserTest {
 		// based on unit name
 		var result = parse("");
 		assertNotNull(result);
+	}
+
+	/** OCL §9.3, #453: the parse error has to point at the escape, or the word looks unusable. */
+	@Test
+	void aKeywordWhereANameIsExpected_namesTheEscape() {
+		QvtoParseException ex = assertThrows(QvtoParseException.class, () ->
+				parse("""
+						transformation T();
+						main() { var x : String := ''.if; }
+						"""));
+		assertTrue(errorText(ex).contains("_'if'"), errorText(ex));
+	}
+
+	/** §7.4.11: a restricted word needs the same escape where no '::' precedes it. */
+	@Test
+	void aRestrictedWordWhereANameIsExpected_namesTheEscape() {
+		QvtoParseException ex = assertThrows(QvtoParseException.class, () ->
+				parse("""
+						transformation T();
+						main() { var x : String := ''.Set; }
+						"""));
+		assertTrue(errorText(ex).contains("_'Set'"), errorText(ex));
+	}
+
+	@Test
+	void aSyntaxErrorWithoutAKeyword_saysNothingAboutTheEscape() {
+		QvtoParseException ex = assertThrows(QvtoParseException.class, () ->
+				parse("""
+						transformation T();
+						main() { var x : String := ''.; }
+						"""));
+		assertFalse(errorText(ex).contains("write _'"), errorText(ex));
+	}
+
+	private static String errorText(QvtoParseException ex) {
+		return ex.getErrors().stream().map(Object::toString).collect(Collectors.joining("\n"));
 	}
 
 	@Test

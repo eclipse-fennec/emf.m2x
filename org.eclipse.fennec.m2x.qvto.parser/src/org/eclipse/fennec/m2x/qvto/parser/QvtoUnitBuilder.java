@@ -2162,11 +2162,7 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 		// §8.4 <uri> ::= <STRING>, in either quote style (#337)
 		String uri = ctx.uri() != null ? ctx.uri().getText().substring(1, ctx.uri().getText().length() - 1) : null;
 		if (ctx.pathName() != null) {
-			List<String> segments = new ArrayList<>();
-			for (var id : ctx.pathName().qvtoIdentifier()) {
-				segments.add(QvtoExpressionBuilder.qvtoIdentifierText(id));
-			}
-			String name = String.join("::", segments);
+			String name = String.join("::", QvtoExpressionBuilder.nameSegments(ctx.pathName()));
 
 			// Try the nsURI in parens
 			if (uri != null) {

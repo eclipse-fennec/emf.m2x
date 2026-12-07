@@ -144,6 +144,36 @@ class QvtoDocumentKeywordNameTest {
 		assertEquals("hello", dst.getContents().get(0).eGet(post));
 	}
 
+	@Test
+	@DisplayName("the reported script: a mapping reads self.body into an ecore::EClass (#453)")
+	void aFeatureCalledBody_isReadIntoAnotherMetamodel() throws Exception {
+		EPackage kw = keywordPackage();
+		EClass item = (EClass) kw.getEClassifier("Item");
+
+		QvtoEngine engine = QvtoEngines.create(QvtoConfiguration
+				.builder(OclConfiguration.builder(new OclParserSupport()).build())
+				.registerPackage(kw).registerPackage(EcorePackage.eINSTANCE).build());
+		OperationalTransformation t = engine.parse("""
+				modeltype E uses 'http://www.eclipse.org/emf/2002/Ecore';
+				modeltype N uses '%s';
+				transformation T(in s : N, out t : E);
+				main() { s.objectsOfType(kw::Item)->map toClass(); }
+				mapping kw::Item::toClass() : ecore::EClass { name := self.body; }
+				""".formatted(NS_URI), "T");
+
+		EObject note = EcoreUtil.create(item);
+		note.eSet(item.getEStructuralFeature("body"), "a RED note");
+		BasicQvtoModelExtent src = new BasicQvtoModelExtent(note);
+		BasicQvtoModelExtent dst = new BasicQvtoModelExtent();
+
+		QvtoExecutionResult result = engine.execute(t,
+				QvtoExecutionContext.of(List.of(src, dst), Map.of()));
+
+		assertEquals(List.of(), result.diagnostics().stream().map(Object::toString).toList());
+		assertEquals(List.of("a RED note"),
+				dst.getContents().stream().map(o -> ((EClass) o).getName()).toList());
+	}
+
 	// ==================== Helpers ====================
 
 	/** The alternatives of the {@code qvtoDocumentKeyword} rule of {@code QvtO.g4}. */
