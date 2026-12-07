@@ -671,6 +671,10 @@ Both lookups happen while the unit is parsed, so they need the source type. Wher
 
 The prefix is deprecated since OCL 2.3 and goes in OCL 3.0 — §9.3 names the ambiguity above as the reason. Write `_'post'` for a name that is a keyword.
 
+**Restricted words after a `::`** (OCL §7.4.11, #453): the type names of the standard library — `Bag`, `Boolean`, `Collection`, `Integer`, `OclAny`, `OclInvalid`, `OclMessage`, `OclVoid`, `OrderedSet`, `Real`, `Sequence`, `Set`, `String`, `Tuple`, `UnlimitedNatural` — are *restricted*, not reserved: "a restricted word can only be used as a name when preceded by a `::`". So a metamodel class of that name is reached through its package, `mm::Set`, and a mapping is written on it, `mapping mm::Set::toItem() : mm::Item`, while `Set` alone and `Set(String)` keep naming the collection type.
+
+**The parse error names the escape.** Where a keyword stands and a name would have been grammatical, the message says which escape to write: `[2:30] no viable alternative at input 'varx:String:=''.if' (if 'if' is meant as a name, write _'if' — §9.3)`. The word may be misplaced syntax instead, which is why the hint is phrased as a condition.
+
 ### 9.1.1 Type Errors (#378)
 
 A transformation is type-checked when it is parsed, with the OCL rules (see the OCL user guide,

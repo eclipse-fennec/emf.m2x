@@ -3080,9 +3080,24 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 	// ==================== Utility ====================
 
 	private List<String> pathNameSegments(QvtOParser.PathNameContext ctx) {
+		return nameSegments(ctx);
+	}
+
+	/**
+	 * The names of a path, in the order they were written. §7.4.11: after a '::' a restricted
+	 * word is an ordinary name, and the parser hands it over as a {@code pathSegment} of its own
+	 * rather than as a {@code qvtoIdentifier} (#453).
+	 */
+	static List<String> nameSegments(ParserRuleContext ctx) {
 		List<String> segments = new ArrayList<>();
-		for (var id : ctx.qvtoIdentifier()) {
-			segments.add(qvtoIdentifierText(id));
+		for (ParseTree child : ctx.children) {
+			if (child instanceof QvtOParser.QvtoIdentifierContext id) {
+				segments.add(qvtoIdentifierText(id));
+			} else if (child instanceof QvtOParser.PathSegmentContext segment) {
+				segments.add(segment.qvtoIdentifier() != null
+						? qvtoIdentifierText(segment.qvtoIdentifier())
+						: segment.getText());
+			}
 		}
 		return segments;
 	}
@@ -3100,12 +3115,9 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 		}
 		// §8.4.7: scoped_identifier ::= identifier ('::' identifier)*
 		// Context type = all segments except the last (operation name)
-		List<QvtOParser.QvtoIdentifierContext> ids = ctx.qvtoIdentifier();
-		if (ids.size() >= 2) {
-			List<String> segments = new ArrayList<>();
-			for (int i = 0; i < ids.size() - 1; i++) {
-				segments.add(qvtoIdentifierText(ids.get(i)));
-			}
+		List<String> segments = nameSegments(ctx);
+		if (segments.size() >= 2) {
+			segments.remove(segments.size() - 1);
 			return resolveClassifier(segments);
 		}
 		return null;
@@ -3152,12 +3164,9 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 		}
 		// §8.4.7: scoped_identifier ::= identifier ('::' identifier)*
 		// §8.4.8 transformation_id ':::' — the mapping is found by its name and type (#346)
-		List<QvtOParser.QvtoIdentifierContext> ids = ctx.qvtoIdentifier();
-		List<String> parts = new ArrayList<>();
-		for (QvtOParser.QvtoIdentifierContext idCtx : ids) {
-			if (idCtx != ctx.transformationId) {
-				parts.add(qvtoIdentifierText(idCtx));
-			}
+		List<String> parts = nameSegments(ctx);
+		if (ctx.transformationId != null) {
+			parts.remove(0);
 		}
 		return String.join("::", parts);
 	}

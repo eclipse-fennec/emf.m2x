@@ -1186,6 +1186,12 @@ public interface QvtOVisitor<T> extends ParseTreeVisitor<T> {
 	 */
 	T visitPathName(QvtOParser.PathNameContext ctx);
 	/**
+	 * Visit a parse tree produced by {@link QvtOParser#pathSegment}.
+	 * @param ctx the parse tree
+	 * @return the visitor result
+	 */
+	T visitPathSegment(QvtOParser.PathSegmentContext ctx);
+	/**
 	 * Visit a parse tree produced by the {@code MappingCallSuffix}
 	 * labeled alternative in {@link QvtOParser#propertyOrCallSuffix}.
 	 * @param ctx the parse tree

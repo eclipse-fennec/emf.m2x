@@ -767,8 +767,17 @@ varInitOp
 // ==================== OCL Rule Overrides for Soft Keywords ====================
 
 // Override pathName to accept QVT-O soft keywords as identifiers in expression contexts.
+// OCL §7.4.11: "A restricted word can only be used as a name when preceded by a '::'" — the
+// override has to keep that alternative of OCL's own pathName, or a classifier called Set or
+// String is out of reach where the OCL engine reaches it (#453).
 pathName
-    : qvtoIdentifier ('::' qvtoIdentifier)*
+    : qvtoIdentifier ('::' pathSegment)*
+    ;
+
+// §7.4.11: after a '::' a restricted word — Set, String, Tuple … — is an ordinary name.
+pathSegment
+    : qvtoIdentifier
+    | restrictedWord
     ;
 
 // Override navigation suffixes: obj.result, obj.object(), obj.map target(), etc.
@@ -834,7 +843,7 @@ tupleLiteralPart
 scopedName
     : primitiveType '::' qvtoIdentifier
     | collectionType '::' qvtoIdentifier
-    | (transformationId=qvtoIdentifier ':::')? qvtoIdentifier ('::' qvtoIdentifier)*
+    | (transformationId=qvtoIdentifier ':::')? qvtoIdentifier ('::' pathSegment)*
     ;
 
 scopedNameList
