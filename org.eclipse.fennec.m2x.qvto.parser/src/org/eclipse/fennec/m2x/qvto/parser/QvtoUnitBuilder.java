@@ -924,6 +924,18 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 				configProp.setEType(EcorePackage.Literals.ESTRING); // Default to String
 			}
 
+			// §8.4.7: <declarator> ::= <scoped_identifier> ':' <typespec> <init_part>?, and a
+			// configuration property is declared by a <declarator> like any other. The
+			// expression was parsed and dropped, so the property was simply unset when the
+			// context supplied no value for it (#443). It is kept beside the property, which
+			// the module only references (§8.2.1.1, configProperty is no composition).
+			if (ctx.expression() != null) {
+				EAnnotation init = EcoreFactory.eINSTANCE.createEAnnotation();
+				init.setSource(QvtoParserSupport.CONFIG_INIT_ANNOTATION);
+				init.getContents().add((OclExpression) expressionBuilder.visit(ctx.expression()));
+				configProp.getEAnnotations().add(init);
+			}
+
 			module.getConfigProperty().add(configProp);
 		} else {
 			// §8.1.18: module-level property (non-configuration, non-intermediate)

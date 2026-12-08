@@ -24,6 +24,7 @@ import org.eclipse.fennec.m2x.qvto.api.QvtoExecutionContext;
 import org.eclipse.fennec.m2x.qvto.api.QvtoExecutionResult;
 import org.eclipse.fennec.m2x.qvto.api.QvtoModelExtent;
 import org.eclipse.fennec.m2x.qvto.tests.AbstractQvtoEngineTest;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -253,6 +254,113 @@ class QvtoE2eConfigPropertyTest extends AbstractQvtoEngineTest {
 		assertSuccess(result);
 		assertLogged(result, "int-null");
 		assertLogged(result, "bool-null");
+	}
+
+	// ==== #443: an initial value on a configuration property ====
+
+	@Test
+	@DisplayName("the initial value is the value when the context supplies none (#443)")
+	void configProperty_initialValue_usedWhenNothingIsSupplied() throws Exception {
+		// §8.4.7 <property> ::= 'intermediate'? <property_key>+ <declarator> ';' and
+		// <declarator> ::= <scoped_identifier> ':' <typespec> <init_part>?: the normative grammar
+		// puts an initialiser within reach of every property, a configuration property included,
+		// and §8.1.? loads configuration values "if available" — the initialiser says what the
+		// value is when none is.
+		QvtoExecutionContext ctx = QvtoExecutionContext.of(List.of(emptyExtent()), Map.of());
+		QvtoExecutionResult result = execute("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property wanted : String = 'A';
+				    main() {
+				        log('value=' + wanted);
+				        log('undefined=' + wanted.oclIsUndefined().toString());
+				    }
+				}
+				""", ctx);
+		assertSuccess(result);
+		assertLogged(result, "value=A");
+		assertLogged(result, "undefined=false");
+	}
+
+	@Test
+	@DisplayName("a supplied value wins over the initial value")
+	void configProperty_suppliedValue_winsOverTheInitialValue() throws Exception {
+		QvtoExecutionContext ctx = QvtoExecutionContext.of(
+				List.of(emptyExtent()), Map.of("wanted", "B"));
+		QvtoExecutionResult result = execute("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property wanted : String = 'A';
+				    main() { log('value=' + wanted); }
+				}
+				""", ctx);
+		assertSuccess(result);
+		assertLogged(result, "value=B");
+	}
+
+	@Test
+	@DisplayName("the initial value holds inside an iterator body too")
+	void configProperty_initialValue_insideAnIteratorBody() throws Exception {
+		// the second line of the issue's script: the comparison was false there as well, and the
+		// transformation that filters by such a property simply produced nothing
+		QvtoExecutionContext ctx = QvtoExecutionContext.of(List.of(emptyExtent()), Map.of());
+		QvtoExecutionResult result = execute("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property wanted : String = 'A';
+				    main() {
+				        log('kept=' + Sequence{'A', 'B', 'A'}->select(c | c = wanted)->size().toString());
+				    }
+				}
+				""", ctx);
+		assertSuccess(result);
+		assertLogged(result, "kept=2");
+	}
+
+	@Test
+	@DisplayName("the initial value is an expression, not only a literal")
+	void configProperty_initialValue_isAnExpression() throws Exception {
+		// <init_part> ::= <init_op> <expression> (§8.4.7)
+		QvtoExecutionContext ctx = QvtoExecutionContext.of(List.of(emptyExtent()), Map.of());
+		QvtoExecutionResult result = execute("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property wanted : String = 'A' + 'B';
+				    main() { log('value=' + wanted); }
+				}
+				""", ctx);
+		assertSuccess(result);
+		assertLogged(result, "value=AB");
+	}
+
+	@Test
+	@DisplayName("an initial value on a non-String configuration property")
+	void configProperty_initialValue_onAnIntegerProperty() throws Exception {
+		QvtoExecutionContext ctx = QvtoExecutionContext.of(List.of(emptyExtent()), Map.of());
+		QvtoExecutionResult result = execute("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property limit : Integer = 3;
+				    main() { log('limit=' + (limit + 1).toString()); }
+				}
+				""", ctx);
+		assertSuccess(result);
+		assertLogged(result, "limit=4");
+	}
+
+	@Test
+	@DisplayName("a configuration property with no initial value and no supplied value stays unset")
+	void configProperty_withoutInitialValue_staysUnset() throws Exception {
+		QvtoExecutionContext ctx = QvtoExecutionContext.of(List.of(emptyExtent()), Map.of());
+		QvtoExecutionResult result = execute("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property wanted : String;
+				    main() { log('undefined=' + wanted.oclIsUndefined().toString()); }
+				}
+				""", ctx);
+		assertSuccess(result);
+		assertLogged(result, "undefined=true");
 	}
 
 	// ---- Helpers ----

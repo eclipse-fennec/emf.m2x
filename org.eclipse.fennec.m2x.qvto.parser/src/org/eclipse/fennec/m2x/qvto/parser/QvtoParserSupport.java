@@ -516,6 +516,13 @@ public class QvtoParserSupport {
 	 */
 	public static final String WARNINGS_ANNOTATION = "qvto.warnings";
 
+	/**
+	 * Annotation on a configuration property carrying the initial value it declares, as its
+	 * single content: the value the transformation runs with when the execution context
+	 * supplies none (§8.4.7, #443).
+	 */
+	public static final String CONFIG_INIT_ANNOTATION = "qvto.config.init";
+
 	/** Stamps each warning with the unit, which the builders do not know, and keeps them. */
 	private static void recordWarnings(OperationalTransformation transformation,
 			List<Resource.Diagnostic> warnings, String unitName) {

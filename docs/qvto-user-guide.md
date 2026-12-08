@@ -615,6 +615,18 @@ main() {
 }
 ```
 
+A property may declare the value to run with when the context supplies none (§8.4.7, #443):
+
+```
+configuration property outputDir : String = '/tmp/generated';
+configuration property verbose : Boolean = false;
+```
+
+The value in the execution context wins over the declared one, so the declaration is the
+fallback and the caller keeps the last word. The initial value is an expression, not only a
+literal, and it is evaluated once when the transformation starts, beside the initialisers of the
+module properties.
+
 ### 6.3 With Named Parameter Bindings
 
 For explicit parameter-to-extent mapping:
