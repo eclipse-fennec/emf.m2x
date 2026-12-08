@@ -624,10 +624,9 @@ public class QvtoOperationProvider implements OclOperationProvider {
 					}
 				} else {
 					int arity = QvtoEvaluator.parameterCount(impOp);
-					// §8.2.1.10 tells two operations of one name apart by their parameters, which
-					// the OCL dispatcher does not see: it takes the first registered of the name,
-					// owner and arity, so every overload but the first was unreachable (#506).
-					// One operation is registered for the group and names its member at the call.
+					// The OCL dispatcher picks by name, owner type and arity, not by the
+					// parameters §8.2.1.10 tells two operations of one name apart by: one
+					// operation stands for the group and names its member at the call (#506).
 					List<ImperativeOperation> group = overloads.computeIfAbsent(
 							new OverloadKey(name, ownerType, arity), k -> new ArrayList<>());
 					group.add(impOp);

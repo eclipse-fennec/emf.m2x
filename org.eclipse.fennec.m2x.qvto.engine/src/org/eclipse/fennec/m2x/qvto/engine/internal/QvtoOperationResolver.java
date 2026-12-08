@@ -285,7 +285,7 @@ class QvtoOperationResolver {
 
 	/**
 	 * How many arguments the operation's parameters do not take. An out or inout parameter
-	 * carries a value back rather than in, so what stands there now says nothing about the call.
+	 * carries a value back rather than in, so what stands there says nothing about the call.
 	 */
 	private static int mismatches(ImperativeOperation candidate, Object[] args) {
 		int mismatches = 0;
@@ -371,8 +371,8 @@ class QvtoOperationResolver {
 
 	/**
 	 * The OCL primitive a declared type stands for (§8.3.1), or {@code null} where it is none of
-	 * them. The parser gives a parameter of a helper an {@code EDataType} named like the
-	 * primitive and carrying no instance class, so the name is what there is to go by.
+	 * them. A helper's parameter carries an {@code EDataType} named like the primitive and
+	 * without an instance class, so the name is what there is to go by.
 	 */
 	private static String primitiveName(EClassifier type) {
 		Class<?> instance = type.getInstanceClass();
