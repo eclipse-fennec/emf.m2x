@@ -36,7 +36,9 @@ import org.eclipse.emf.common.util.TreeIterator;
 import org.eclipse.emf.ecore.EAnnotation;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.common.util.Enumerator;
 import org.eclipse.emf.ecore.EClassifier;
+import org.eclipse.emf.ecore.EEnum;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EStructuralFeature;
@@ -449,7 +451,13 @@ public class QvtoEvaluator {
 		// properties below, so both see the same environment.
 		for (EStructuralFeature configProp : transformation.getConfigProperty()) {
 			String propName = configProp.getName();
-			if (propName == null || env.lookup(propName) != null) {
+			if (propName == null) {
+				continue;
+			}
+			if (configProps.containsKey(propName)) {
+				reportIfValueDoesNotFit(configProp, configProps.get(propName));
+			}
+			if (env.lookup(propName) != null) {
 				continue;
 			}
 			EAnnotation init = configProp.getEAnnotation(QvtoParserSupport.CONFIG_INIT_ANNOTATION);
@@ -479,6 +487,48 @@ public class QvtoEvaluator {
 			}
 		}
 	}
+
+	/**
+	 * §8.2.1.1: a configuration property declares the type of the value given at execution
+	 * time, so a value of another Java type is the caller's mistake and is reported where it
+	 * arrives rather than wherever the body happens to use it (#503).
+	 */
+	private void reportIfValueDoesNotFit(EStructuralFeature configProp, Object supplied) {
+		EClassifier declared = configProp.getEType();
+		if (declared == null || supplied == null || fits(declared, supplied)) {
+			return;
+		}
+		addError("configuration property '" + configProp.getName() + "' is declared '"
+				+ declared.getName() + "', but the execution context supplied a "
+				+ supplied.getClass().getName());
+	}
+
+	/** Whether a supplied value can stand for the declared type. */
+	private static boolean fits(EClassifier declared, Object value) {
+		if (declared instanceof EEnum) {
+			// a literal, or the name of one: a configuration commonly carries names
+			return value instanceof Enumerator || value instanceof String;
+		}
+		Class<?> expected = declared.getInstanceClass();
+		if (expected == null) {
+			return true;
+		}
+		expected = BOXED.getOrDefault(expected, expected);
+		if (expected == Double.class || expected == Float.class) {
+			// §8.3.1: Integer conforms to Real, so a whole number stands for one
+			return value instanceof Number;
+		}
+		if (expected == Integer.class) {
+			return value instanceof Integer || value instanceof Long || value instanceof Short
+					|| value instanceof Byte || value instanceof java.math.BigInteger;
+		}
+		return expected.isInstance(value);
+	}
+
+	private static final Map<Class<?>, Class<?>> BOXED = Map.of(
+			boolean.class, Boolean.class, byte.class, Byte.class, char.class, Character.class,
+			short.class, Short.class, int.class, Integer.class, long.class, Long.class,
+			float.class, Float.class, double.class, Double.class);
 
 	/**
 	 * Evaluates a QVT-O expression using 3-level dispatch.

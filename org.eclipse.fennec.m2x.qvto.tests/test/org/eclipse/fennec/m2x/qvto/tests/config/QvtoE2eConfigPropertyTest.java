@@ -15,6 +15,8 @@
 package org.eclipse.fennec.m2x.qvto.tests.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -22,6 +24,10 @@ import java.util.List;
 import java.util.Map;
 
 import org.eclipse.emf.common.util.Diagnostic;
+import org.eclipse.emf.ecore.EClassifier;
+import org.eclipse.emf.ecore.EcorePackage;
+import org.eclipse.fennec.m2x.model.qvtoperational.OperationalTransformation;
+import org.eclipse.fennec.m2x.qvto.api.QvtoParseException;
 import org.eclipse.fennec.m2x.qvto.api.QvtoExecutionContext;
 import org.eclipse.fennec.m2x.qvto.api.QvtoExecutionResult;
 import org.eclipse.fennec.m2x.qvto.api.QvtoModelExtent;
@@ -436,11 +442,149 @@ class QvtoE2eConfigPropertyTest extends AbstractQvtoEngineTest {
 		assertEquals(1, warningsMatching(result, "configuration property 'second' has no value"));
 	}
 
+	// ==== #503: the declared type of a configuration property ====
+
+	@Test
+	@DisplayName("a configuration property keeps the primitive type it declares (#503)")
+	void configProperty_keepsItsDeclaredPrimitiveType() throws Exception {
+		// the type was resolved and then overwritten with EString, whatever the script said
+		OperationalTransformation t = parse("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property text : String;
+				    configuration property limit : Integer;
+				    configuration property ratio : Real;
+				    configuration property verbose : Boolean;
+				    main() { log('ran'); }
+				}
+				""");
+		assertEquals(EcorePackage.Literals.ESTRING, typeOf(t, "text"));
+		assertEquals(EcorePackage.Literals.EINT, typeOf(t, "limit"));
+		assertEquals(EcorePackage.Literals.EDOUBLE, typeOf(t, "ratio"));
+		assertEquals(EcorePackage.Literals.EBOOLEAN, typeOf(t, "verbose"));
+	}
+
+	@Test
+	@DisplayName("a configuration property of a metamodel data type keeps it")
+	void configProperty_ofAMetamodelDataType_keepsIt() throws Exception {
+		OperationalTransformation t = parse("""
+				modeltype TGT uses 'http://test/target/1.0';
+				modeltype ECORE uses 'http://www.eclipse.org/emf/2002/Ecore';
+				transformation test(out t : TGT) {
+				    configuration property stamp : ecore::EDate;
+				    main() { log('ran'); }
+				}
+				""");
+		assertEquals(EcorePackage.Literals.EDATE, typeOf(t, "stamp"));
+	}
+
+	@Test
+	@DisplayName("a configuration property of an enumeration keeps it")
+	void configProperty_ofAnEnumeration_keepsIt() throws Exception {
+		// an EEnum is an EDataType, so a value for it can be named in a configuration
+		OperationalTransformation t = parse("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property level : TGT::Severity;
+				    main() { log('ran'); }
+				}
+				""");
+		assertEquals("Severity", typeOf(t, "level").getName());
+	}
+
+	@Test
+	@DisplayName("a configuration property of a metamodel class is refused at parse")
+	void configProperty_ofAMetamodelClass_isRefused() {
+		// Eclipse QVTo refuses the same set: QvtOperationalUtil#isCreateFromStringSupported is
+		// "a primitive type or an EDataType", and a class is neither
+		QvtoParseException rejected = assertThrows(QvtoParseException.class, () -> parse("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property element : TGT::TargetElement;
+				    main() { log('ran'); }
+				}
+				"""));
+		assertTrue(rejected.getMessage().contains("configuration property 'element'"), rejected.getMessage());
+		assertTrue(rejected.getMessage().contains("TargetElement"), rejected.getMessage());
+	}
+
+	@Test
+	@DisplayName("a configuration property of a collection type is refused at parse")
+	void configProperty_ofACollectionType_isRefused() {
+		QvtoParseException rejected = assertThrows(QvtoParseException.class, () -> parse("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property names : Sequence(String);
+				    main() { log('ran'); }
+				}
+				"""));
+		assertTrue(rejected.getMessage().contains("configuration property 'names'"), rejected.getMessage());
+	}
+
+	// ==== #503: a supplied value that does not fit the declared type ====
+
+	@Test
+	@DisplayName("a supplied value of the wrong Java type is reported (#503)")
+	void configProperty_suppliedValueOfTheWrongType_isReported() throws Exception {
+		QvtoExecutionContext ctx = QvtoExecutionContext.of(
+				List.of(emptyExtent()), Map.of("limit", "three"));
+		QvtoExecutionResult result = execute("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property limit : Integer;
+				    main() { log('ran'); }
+				}
+				""", ctx);
+		assertFalse(result.isSuccess(), () -> "diagnostics: " + result.diagnostics());
+		assertTrue(result.diagnostics().stream().anyMatch(d -> d.getMessage()
+				.contains("configuration property 'limit'") && d.getMessage().contains("java.lang.String")),
+				() -> "diagnostics: " + result.diagnostics());
+	}
+
+	@Test
+	@DisplayName("a supplied value of the declared type is accepted")
+	void configProperty_suppliedValueOfTheDeclaredType_isAccepted() throws Exception {
+		QvtoExecutionContext ctx = QvtoExecutionContext.of(
+				List.of(emptyExtent()), Map.of("limit", 3));
+		QvtoExecutionResult result = execute("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property limit : Integer;
+				    main() { log('limit=' + limit.toString()); }
+				}
+				""", ctx);
+		assertSuccess(result);
+		assertLogged(result, "limit=3");
+	}
+
+	@Test
+	@DisplayName("an Integer supplied for a Real is accepted: Integer conforms to Real (§8.3.1)")
+	void configProperty_integerSuppliedForAReal_isAccepted() throws Exception {
+		QvtoExecutionContext ctx = QvtoExecutionContext.of(
+				List.of(emptyExtent()), Map.of("ratio", 3));
+		QvtoExecutionResult result = execute("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property ratio : Real;
+				    main() { log('ratio=' + ratio.toString()); }
+				}
+				""", ctx);
+		assertSuccess(result);
+	}
+
 	// ---- Helpers ----
 
 	private static void assertSuccess(QvtoExecutionResult result) {
 		assertNotNull(result);
 		assertTrue(result.isSuccess(), () -> "Diagnostics: " + result.diagnostics());
+	}
+
+	private static EClassifier typeOf(OperationalTransformation t, String propertyName) {
+		return t.getConfigProperty().stream()
+				.filter(p -> propertyName.equals(p.getName()))
+				.findFirst().orElseThrow(() -> new AssertionError("no configuration property '"
+						+ propertyName + "' in " + t.getConfigProperty()))
+				.getEType();
 	}
 
 	private static void assertWarned(QvtoExecutionResult result, String expected) {

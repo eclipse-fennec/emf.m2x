@@ -919,9 +919,21 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 			EAttribute configProp = EcoreFactory.eINSTANCE.createEAttribute();
 			configProp.setName(QvtoExpressionBuilder.qvtoIdentifierText(ctx.qvtoIdentifier()));
 
-			EClassifier type = expressionBuilder.resolveTypeExpression(ctx.typeExpression());
-			if (type != null) {
-				configProp.setEType(EcorePackage.Literals.ESTRING); // Default to String
+			// §8.2.1.1: a configuration property's value is given at execution time, so its type
+			// has to be one a configuration can carry — a data type, which the primitive types
+			// and the enumerations of a metamodel are. The declared type used to be resolved and
+			// then overwritten with EString, whatever the script said (#503)
+			EClassifier declaredType = expressionBuilder.resolveTypeExpression(ctx.typeExpression());
+			EClassifier configType = configPropertyType(declaredType);
+			if (configType != null) {
+				configProp.setEType(configType);
+			} else if (declaredType != null) {
+				diagnostics.add(new ParseDiagnostic("configuration property '" + configProp.getName()
+						+ "' is declared '" + typeExpressionText(ctx.typeExpression()) + "', which a"
+						+ " configuration cannot carry: a configuration property is a String, Integer,"
+						+ " Real or Boolean, an enumeration, or another data type of a metamodel"
+						+ " (§8.2.1.1)",
+						ctx.getStart().getLine(), ctx.getStart().getCharPositionInLine()));
 			}
 
 			// §8.4.7: <declarator> ::= <scoped_identifier> ':' <typespec> <init_part>?, and a
@@ -2477,6 +2489,22 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 				localTypes.put(name, resolved);
 			}
 		}
+	}
+
+	/**
+	 * The Ecore type a configuration property declared, or {@code null} if a configuration
+	 * cannot carry it. Eclipse QVTo draws the same line — QvtOperationalUtil#
+	 * isCreateFromStringSupported is "a primitive type or an EDataType" — so a metamodel class,
+	 * a collection, a tuple and a dictionary are out, and an enumeration is in (#503).
+	 */
+	private static EClassifier configPropertyType(EClassifier declaredType) {
+		EClassifier base = baseClassifier(declaredType);
+		return base instanceof EDataType ? base : null;
+	}
+
+	/** The type as the script wrote it, for a diagnostic about it. */
+	private static String typeExpressionText(QvtOParser.TypeExpressionContext ctx) {
+		return ctx == null ? "?" : ctx.getText();
 	}
 
 	/**

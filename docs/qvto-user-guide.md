@@ -632,6 +632,28 @@ undefined, and every comparison against it is false. That is reported once per r
 naming the property — the run still succeeds, since a transformation may be written to handle an
 undefined property, but it no longer happens in silence.
 
+#### The type of a configuration property (#503)
+
+A configuration property carries a value that comes from outside the transformation, so its type
+has to be one a configuration can hold:
+
+| Declared | A value of |
+|---|---|
+| `String` | `java.lang.String` |
+| `Integer` | `Integer`, `Long`, `Short`, `Byte`, `BigInteger` |
+| `Real` | any `java.lang.Number` — §8.3.1 has Integer conform to Real, so `3` stands for `3.0` |
+| `Boolean` | `java.lang.Boolean` |
+| an enumeration of a metamodel | an enum literal, or the `String` naming one |
+| another data type of a metamodel, such as `ecore::EDate` | its instance class, here `java.util.Date` |
+
+Anything else is refused at parse, naming the property and the type: a metamodel class, a
+collection, a tuple, a dictionary. A model element is passed as a model parameter, not as
+configuration. Eclipse QVTo draws the same line.
+
+A supplied value whose Java type does not fit the declared one is reported as an error when the
+transformation starts, where the caller can act on it, rather than failing somewhere in the body
+that happens to use it.
+
 ### 6.3 With Named Parameter Bindings
 
 For explicit parameter-to-extent mapping:
