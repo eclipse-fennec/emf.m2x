@@ -923,6 +923,29 @@ So the rule of thumb: **generated model code → implement in Java; dynamic mode
 express the body in OCL.** Mixing the two — a dynamic model with an operation that
 expects a Java implementation — is the one combination that cannot work.
 
+Whatever a call does, it is reported rather than thrown: an operation that raises, an argument a
+generated `eInvoke` cannot cast, an operation a dynamic object does not have — each ends as an
+ERROR diagnostic and an `invalid` value, never as an exception out of `evaluate`.
+
+#### The reflective operations of EObject
+
+`eClass`, `eContainer`, `eContainingFeature`, `eContainmentFeature`, `eContents`,
+`eAllContents`, `eCrossReferences`, `eIsProxy`, `eResource`, `eGet`, `eSet`, `eIsSet` and
+`eUnset` are declared on `EObject` and carry no body for `eInvoke` to find — neither in a
+generated class nor in a dynamic one. The engine serves them itself by calling the Java method
+of the same name, on any model object (#459):
+
+```java
+eval("self.eClass().name", book);                                  // "Book"
+eval("self.eContainer()", book);                                   // the Shelf
+eval("self.eIsSet(self.eClass().eAllStructuralFeatures->first())", book);
+```
+
+`eIsSet` is the only way to tell an unset attribute from one holding its default — reading it
+answers the default either way. `eContents()`, `eAllContents()` and `eCrossReferences()` answer a
+copy, so what an expression reads cannot change the model. A class that declares an operation of
+the same name keeps it. `eInvoke` itself is not served: it is the mechanism these stand in for.
+
 ### 9.5 OSGi
 
 In OSGi, the delegate factories (`OclInvocationDelegateFactory`, `OclSettingDelegateFactory`,

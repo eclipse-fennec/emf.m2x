@@ -659,6 +659,22 @@ public class OclEvaluator extends OclSwitch<Object> {
 			}
 		}
 
+		// Ecore's reflective operations on EObject — eClass, eContainer, eIsSet and the rest.
+		// They are EOperations without an implementation eInvoke can reach, so the engine calls
+		// the Java method itself; a class that declares an operation of that name keeps it (#459)
+		if (source instanceof EObject reflectiveTarget
+				&& EObjectOperations.handles(opName, args.length)
+				&& findOperation(reflectiveTarget.eClass(), opName, args.length) == null) {
+			try {
+				return wrapNull(EObjectOperations.invoke(opName, reflectiveTarget, args));
+			} catch (RuntimeException e) {
+				if (e instanceof OclControlFlowSignal) {
+					throw e;
+				}
+				return addError("Operation invocation failed: " + opName + " - " + e.getMessage());
+			}
+		}
+
 		// 1. Try Ecore model operation: the one the parser resolved, or — where the parser did
 		// not know the source's type, as for a QVT-O property of type EPackage — the object's
 		// own operation of that name and arity (OCL v2.4 §7.5.4, #300)
@@ -692,6 +708,14 @@ public class OclEvaluator extends OclSwitch<Object> {
 							+ " declares the delegate (see installDelegates())");
 				}
 				// Matched by name only: the standard library or a provider may still answer
+			} catch (RuntimeException e) {
+				// What a model's own eInvoke raises is an error of the call, and belongs in the
+				// diagnostics rather than out of evaluate() — EMF answers an unknown operation
+				// of a dynamic object with IllegalArgumentException (#459)
+				if (e instanceof OclControlFlowSignal) {
+					throw e;
+				}
+				return addError("Operation invocation failed: " + opName + " - " + e);
 			}
 		}
 
