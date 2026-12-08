@@ -16,6 +16,7 @@ package org.eclipse.fennec.m2x.qvto.tests.mapping;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -23,6 +24,7 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.fennec.m2x.qvto.api.BasicQvtoModelExtent;
 import org.eclipse.fennec.m2x.qvto.api.QvtoExecutionResult;
 import org.eclipse.fennec.m2x.qvto.api.QvtoModelExtent;
+import org.eclipse.fennec.m2x.qvto.api.QvtoParseException;
 import org.eclipse.fennec.m2x.qvto.tests.AbstractQvtoEngineTest;
 import org.junit.jupiter.api.Test;
 
@@ -175,12 +177,18 @@ class QvtoE2eMappingOverloadTest extends AbstractQvtoEngineTest {
 		assertEquals("elem-e1", eGet(outExtent.getContents().get(0), "name"));
 	}
 
-	// ---- When-guard dispatch without explicit disjuncts ----
+	// ---- Guards do not tell two declarations of one signature apart ----
 
-	// §8.2.1.15 + §8.1.14.2: Two non-contextual mappings same name, when-guards differentiate
 	@Test
-	void overload_whenGuardDispatch() throws Exception {
-		QvtoExecutionResult result = execute("""
+	void twoMappingsOfOneSignature_areNotToldApartByTheirGuards() {
+		// §8.1.14.2: "One mapping overloads another when the overloading source type extends
+		// the overloaded source type and when the overloading and overloaded mappings have same
+		// name and parameter count", and §8.1.14.3 orders the candidates by their context types.
+		// An implicit disjunction is therefore grounded in the source types, and a guard chooses
+		// among candidates rather than making two declarations distinct. These two are one
+		// signature declared twice, which §8.2.1.10 refuses — as it already did for the same
+		// pair written with a context (#501). Use explicit disjuncts, or distinct source types.
+		QvtoParseException rejected = assertThrows(QvtoParseException.class, () -> parse("""
 				transformation test() {
 				    mapping doWork()
 				        when { 1 > 2; } {
@@ -194,10 +202,8 @@ class QvtoE2eMappingOverloadTest extends AbstractQvtoEngineTest {
 				        map doWork();
 				    }
 				}
-				""");
-		assertSuccess(result);
-		assertLogged(result, "second");
-		assertNotLogged(result, "first");
+				"""));
+		assertTrue(rejected.getMessage().contains("'doWork' is defined twice"), rejected.getMessage());
 	}
 
 	// ---- Contextual overload in collection iteration ----
@@ -467,27 +473,58 @@ class QvtoE2eMappingOverloadTest extends AbstractQvtoEngineTest {
 		assertTrue(names.contains("special-extra"), "Expected special-extra but got: " + names);
 	}
 
-	// §8.1.14.2: Implicit disjunction with when-guards on overloaded non-contextual mappings
+	// §8.1.14.2 + §8.1.14.3: guards choose among the candidates of an implicit disjunction,
+	// which is grounded in the source types: SpecialSourceElement extends SourceElement, so
+	// these two mappings of one name and parameter count are an implicit disjunction, and the
+	// more derived candidate is offered its guard first. This used to be a second copy of the
+	// script in twoMappingsOfOneSignature_areNotToldApartByTheirGuards — two non-contextual
+	// mappings of one signature, which no source type relation holds together (#501).
 	@Test
-	void implicitDisjuncts_whenGuardOnOverloads() throws Exception {
-		QvtoExecutionResult result = execute("""
-				transformation test() {
-				    mapping doWork()
-				        when { 1 > 2; } {
-				        log('first');
-				    }
-				    mapping doWork()
-				        when { 1 < 2; } {
-				        log('second');
-				    }
+	void implicitDisjuncts_whenGuardOnOverloads_derivedCandidateWins() throws Exception {
+		EObject special = createSpecialSourceElement("extra", 5, "tag");
+		QvtoModelExtent inExtent = new BasicQvtoModelExtent(special);
+		QvtoModelExtent outExtent = emptyExtent();
+		QvtoExecutionResult result = executeWithExtents("""
+				modeltype SRC uses 'http://test/source/1.0';
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(in s : SRC, out t : TGT) {
+				    mapping SourceElement::convert() : TargetElement
+				        when { true; } { name := 'base-' + self.name; }
+				    mapping SpecialSourceElement::convert() : TargetElement
+				        when { self.value > 1; } { name := 'special-' + self.name; }
 				    main() {
-				        map doWork();
+				        s.objectsOfKind(SourceElement)->forEach(e) { e.map convert(); };
 				    }
 				}
-				""");
+				""", inExtent, outExtent);
 		assertSuccess(result);
-		assertLogged(result, "second");
-		assertNotLogged(result, "first");
+		assertEquals(1, outExtent.getContents().size());
+		assertEquals("special-extra", eGet(outExtent.getContents().get(0), "name"));
+	}
+
+	@Test
+	void implicitDisjuncts_whenGuardOnOverloads_fallsBackToTheBaseCandidate() throws Exception {
+		// §8.1.14: "At run-time, the first matching candidate mapping is selected and invoked"
+		// — the derived candidate's guard fails, so the base candidate takes the object
+		EObject special = createSpecialSourceElement("extra", 5, "tag");
+		QvtoModelExtent inExtent = new BasicQvtoModelExtent(special);
+		QvtoModelExtent outExtent = emptyExtent();
+		QvtoExecutionResult result = executeWithExtents("""
+				modeltype SRC uses 'http://test/source/1.0';
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(in s : SRC, out t : TGT) {
+				    mapping SourceElement::convert() : TargetElement
+				        when { true; } { name := 'base-' + self.name; }
+				    mapping SpecialSourceElement::convert() : TargetElement
+				        when { self.value > 10; } { name := 'special-' + self.name; }
+				    main() {
+				        s.objectsOfKind(SourceElement)->forEach(e) { e.map convert(); };
+				    }
+				}
+				""", inExtent, outExtent);
+		assertSuccess(result);
+		assertEquals(1, outExtent.getContents().size());
+		assertEquals("base-extra", eGet(outExtent.getContents().get(0), "name"));
 	}
 
 	// §8.1.14.3: xmap strict — when-guard failure on implicit disjunct is assertion error
