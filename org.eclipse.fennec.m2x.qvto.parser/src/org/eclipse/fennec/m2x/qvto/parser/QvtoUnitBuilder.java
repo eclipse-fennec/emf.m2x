@@ -147,6 +147,8 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 	private final Set<EPackage> declaredPackages = new LinkedHashSet<>();
 	/** The metamodel of each modeltype, by the name it declared: the qualifier of its types (#442). */
 	private final Map<String, List<EPackage>> modelTypes = new LinkedHashMap<>();
+	/** Whether the unit-level module elements have been through the pre-passes (#499). */
+	private boolean unitElementsPrePassed;
 	private QvtoEnvironment environment;
 	private QvtoExpressionBuilder expressionBuilder;
 	private final List<PendingExtension> pendingExtensions = new ArrayList<>();
@@ -298,8 +300,10 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 			updateExpressionBuilder();
 		}
 
-		// §8.2.1.3: Pre-pass for top-level IC shells (forward-references)
-		if (hasTopLevelModuleElements) {
+		// §8.2.1.3: Pre-pass for top-level IC shells (forward-references). A transformation of
+		// this unit has already taken these elements with its own (#499); what is left is a unit
+		// without one, where they belong to the library or to the unnamed transformation.
+		if (hasTopLevelModuleElements && !unitElementsPrePassed) {
 			List<QvtOParser.ModuleElementContext> topLevelElements = new ArrayList<>();
 			for (QvtOParser.UnitElementContext elemCtx : ctx.unitElement()) {
 				if (elemCtx.moduleElement() != null) {
@@ -391,10 +395,16 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 		}
 		updateExpressionBuilder();
 
-		// §8.2.1.3: Pre-pass — create IC shells so forward-references resolve
-		preCreateIntermediateClassShells(ctx.moduleElement(), transformation);
-		preRegisterTypedefs(ctx.moduleElement());
-		collectOperationSignatures(ctx.moduleElement());
+		// §8.2.1.3: Pre-pass — create IC shells so forward-references resolve. §8.4.7 puts a
+		// transformation and a module element side by side at unit level, and an element beside the
+		// braces is this transformation's own, so the pre-passes take those too: the bodies below
+		// are built before visitCompilationUnit reaches them, and a declaration standing there was
+		// invisible inside the braces, in either order (#499)
+		List<QvtOParser.ModuleElementContext> declarations = new ArrayList<>(ctx.moduleElement());
+		declarations.addAll(unitLevelElementsBeside(ctx));
+		preCreateIntermediateClassShells(declarations, transformation);
+		preRegisterTypedefs(declarations);
+		collectOperationSignatures(declarations);
 
 		// Module elements
 		for (QvtOParser.ModuleElementContext elemCtx : ctx.moduleElement()) {
@@ -937,6 +947,26 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 	}
 
 	// ==================== Intermediate Class ====================
+
+	/**
+	 * The module elements standing beside this transformation at unit level, once per unit: they
+	 * are the transformation's own, so its pre-passes have to see them (§8.4.7, #499).
+	 */
+	private List<QvtOParser.ModuleElementContext> unitLevelElementsBeside(
+			QvtOParser.TransformationDefContext ctx) {
+		if (unitElementsPrePassed || ctx.getParent() == null
+				|| !(ctx.getParent().getParent() instanceof QvtOParser.CompilationUnitContext unit)) {
+			return List.of();
+		}
+		unitElementsPrePassed = true;
+		List<QvtOParser.ModuleElementContext> elements = new ArrayList<>();
+		for (QvtOParser.UnitElementContext elemCtx : unit.unitElement()) {
+			if (elemCtx.moduleElement() != null) {
+				elements.add(elemCtx.moduleElement());
+			}
+		}
+		return elements;
+	}
 
 	/**
 	 * §8.2.1.3: Pre-pass — creates empty EClass shells for all intermediate classes
