@@ -455,6 +455,15 @@ public class QvtoEvaluator {
 			EAnnotation init = configProp.getEAnnotation(QvtoParserSupport.CONFIG_INIT_ANNOTATION);
 			OclExpression initExpression = init == null || init.getContents().isEmpty() ? null
 					: (OclExpression) init.getContents().get(0);
+			if (initExpression == null) {
+				// Neither the context nor the declaration says what the value is, so the
+				// property is undefined and every comparison against it is false. The
+				// transformation may be written for that, but nothing said so: the run was
+				// reported as a success with an empty diagnostics list (#443)
+				addWarning("configuration property '" + propName + "' has no value: the"
+						+ " execution context supplies none and the declaration gives no"
+						+ " initial value, so it is undefined");
+			}
 			env.define(propName, initExpression == null ? null : eval(initExpression));
 		}
 
