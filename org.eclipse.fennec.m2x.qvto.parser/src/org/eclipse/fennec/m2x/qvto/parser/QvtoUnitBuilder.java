@@ -433,8 +433,11 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 			processModuleUsage(library, usageCtx);
 		}
 
-		// §8.2.1.3: Pre-pass — create IC shells so forward-references resolve
+		// §8.2.1.3: Pre-pass — create IC shells so forward-references resolve. §8.4.7 gives a
+		// library the same <module_element>* a transformation has, so a typedef is freed of its
+		// position here as it is there
 		preCreateIntermediateClassShells(ctx.moduleElement(), library);
+		preRegisterTypedefs(ctx.moduleElement());
 		collectOperationSignatures(ctx.moduleElement());
 
 		// Module elements

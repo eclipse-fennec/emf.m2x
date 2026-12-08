@@ -262,6 +262,39 @@ class QvtoE2eTagTypedefTest extends AbstractQvtoEngineTest {
 		assertLogged(result, "hi");
 	}
 
+	// ==== A typedef in a library's braces, found with #499 ====
+
+	@Test
+	@DisplayName("a typedef in a library's braces may follow its use")
+	void typedefInLibraryBraces_afterItsUse_resolves() {
+		// §8.4.7 <library> ::= 'library' … <module_element>*: a library's braces hold the same
+		// module elements a transformation's do, and the pre-pass that frees a typedef of its
+		// position runs for a transformation.
+		assertDoesNotThrow(() -> parse("""
+				library L {
+				    helper greet() : String {
+				        var name : PersonName := 'John';
+				        return name;
+				    }
+				    typedef PersonName = String;
+				}
+				"""));
+	}
+
+	@Test
+	@DisplayName("a typedef in a library's braces before its use keeps resolving")
+	void typedefInLibraryBraces_beforeItsUse_resolves() {
+		assertDoesNotThrow(() -> parse("""
+				library L {
+				    typedef PersonName = String;
+				    helper greet() : String {
+				        var name : PersonName := 'John';
+				        return name;
+				    }
+				}
+				"""));
+	}
+
 	// ---- Helpers ----
 
 	private static void assertSuccess(QvtoExecutionResult result) {
