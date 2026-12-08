@@ -17,6 +17,7 @@ package org.eclipse.fennec.m2x.qvto.parser;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -144,6 +145,8 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 	private final Map<String, EClassifier> localTypes = new HashMap<>();
 	/** The packages declared with modeltype; the scope of unqualified type names (#158). */
 	private final Set<EPackage> declaredPackages = new LinkedHashSet<>();
+	/** The metamodel of each modeltype, by the name it declared: the qualifier of its types (#442). */
+	private final Map<String, List<EPackage>> modelTypes = new LinkedHashMap<>();
 	private QvtoEnvironment environment;
 	private QvtoExpressionBuilder expressionBuilder;
 	private final List<PendingExtension> pendingExtensions = new ArrayList<>();
@@ -176,7 +179,7 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 		this.packageRegistry = packageRegistry;
 		this.environment = QvtoEnvironment.root();
 		this.scope = new QvtoScope(importedModuleStubs, localTypes, diagnostics, warnings, unknownProperties,
-				unresolvedTypes, declaredPackages, definitions, mappingResults);
+				unresolvedTypes, declaredPackages, modelTypes, definitions, mappingResults);
 		this.expressionBuilder = new QvtoExpressionBuilder(environment, packageRegistry, scope);
 	}
 
@@ -481,6 +484,8 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 			if (resolvedPkg != null) {
 				modelType.getMetamodel().add(resolvedPkg);
 				declaredPackages.add(resolvedPkg);
+				// §8.2.1.6: the name declared here qualifies the types of this metamodel (#442)
+				modelTypes.computeIfAbsent(modelType.getName(), name -> new ArrayList<>()).add(resolvedPkg);
 			} else {
 				// §8.2.1.6: ModelType.metamodel is [1..*] — a model type without a
 				// metamodel is not a well-formed AST, so this cannot pass silently (#66)

@@ -133,6 +133,8 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 	private final EPackage.Registry packageRegistry;
 	private final Map<String, Module> importedModuleStubs;
 	private final Map<String, EClassifier> localTypes;
+	/** The metamodel of each modeltype, by the name it declared: the qualifier of its types. */
+	private final Map<String, List<EPackage>> modelTypes;
 	private final List<Resource.Diagnostic> diagnostics;
 	/** Warnings of this parse, reported when the transformation runs (#430). */
 	private final List<Resource.Diagnostic> warnings;
@@ -393,6 +395,7 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 		this.scope = Objects.requireNonNull(scope, "scope must not be null");
 		this.declaredPackages = scope.declaredPackages();
 		this.localTypes = scope.localTypes();
+		this.modelTypes = scope.modelTypes();
 		this.diagnostics = scope.diagnostics();
 		this.warnings = scope.warnings();
 		this.unknownProperties = scope.unknownProperties();
@@ -2112,7 +2115,9 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 	 * A classifier named by a path, without reporting a miss. §7.5.7: every segment but the last
 	 * names a package — by its name or its nsURI — each nested in the one before, and the last
 	 * is the classifier. Only a root package used to be matched, so a type of a nested package
-	 * was out of reach (#451).
+	 * was out of reach (#451). §8.2.1.6: the first segment may name a {@code modeltype} of the
+	 * unit instead, which stands for its whole metamodel and is the only qualifier that tells two
+	 * metamodels of one root package name apart (#442).
 	 *
 	 * @return the classifier, or {@code null} if the path names none in scope
 	 */
@@ -2120,8 +2125,44 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 		if (segments.size() == 1) {
 			return findClassifier(segments.get(0));
 		}
+		List<String> path = segments.subList(0, segments.size() - 1);
 		String classifierName = segments.get(segments.size() - 1);
-		for (EPackage pkg : packagesAlong(segments.subList(0, segments.size() - 1))) {
+		EClassifier ofModelType = firstNamed(packagesOfModelType(path), classifierName);
+		EClassifier ofDeclared = firstNamed(declaredPackagesAlong(path), classifierName);
+		if (ofModelType != null && ofDeclared != null && ofModelType != ofDeclared) {
+			// §8.4.8.1: "If the resolution rule provides more than one result, the specification
+			// is erroneous" — one reading is the unit's own model type, the other a package of
+			// another metamodel it declared, and neither is the obvious one
+			diagnostics.add(positions.at("'" + path.get(0) + "' is a model type and a package, and they"
+					+ " disagree about '" + classifierName + "': " + qualified(ofModelType) + " and "
+					+ qualified(ofDeclared) + "; rename the model type (§8.4.8.1)"));
+		}
+		if (ofModelType != null) {
+			return ofModelType;
+		}
+		// Last, the registry: what the unit declared decides before what the JVM happens to
+		// hold, as it does for an unqualified name (#158)
+		return ofDeclared != null ? ofDeclared : firstNamed(registryPackagesAlong(path), classifierName);
+	}
+
+	/**
+	 * The packages a path reaches when its first segment names a {@code modeltype}: that
+	 * metamodel and the packages it contains, then a segment at a time among their subpackages.
+	 */
+	private List<EPackage> packagesOfModelType(List<String> path) {
+		List<EPackage> declared = modelTypes.get(path.get(0));
+		if (declared == null) {
+			return List.of();
+		}
+		List<EPackage> reached = new ArrayList<>();
+		for (EPackage metamodel : declared) {
+			addWithSubpackages(metamodel, reached);
+		}
+		return descend(reached, path.subList(1, path.size()));
+	}
+
+	private static EClassifier firstNamed(List<EPackage> packages, String classifierName) {
+		for (EPackage pkg : packages) {
 			EClassifier found = pkg.getEClassifier(classifierName);
 			if (found != null) {
 				return found;
@@ -2131,30 +2172,42 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 	}
 
 	/**
-	 * The packages a path of package names reaches: the first segment among the declared
-	 * packages and the registry's, each further segment among the subpackages of what the
-	 * segment before reached.
+	 * The packages a path of package names reaches among what the unit declared: the first
+	 * segment by name or nsURI, each further segment among the subpackages of what the segment
+	 * before reached.
 	 */
-	private List<EPackage> packagesAlong(List<String> path) {
+	private List<EPackage> declaredPackagesAlong(List<String> path) {
 		List<EPackage> reached = new ArrayList<>();
 		for (EPackage pkg : declaredScope()) {
 			if (isNamed(pkg, path.get(0))) {
 				reached.add(pkg);
 			}
 		}
-		if (packageRegistry != null) {
-			for (Object key : packageRegistry.keySet().toArray()) {
-				EPackage pkg = packageRegistry.getEPackage((String) key);
-				if (pkg != null && isNamed(pkg, path.get(0)) && !reached.contains(pkg)) {
-					reached.add(pkg);
-				}
+		return descend(reached, path.subList(1, path.size()));
+	}
+
+	/** The same path among the packages of the registry, which the unit did not declare. */
+	private List<EPackage> registryPackagesAlong(List<String> path) {
+		if (packageRegistry == null) {
+			return List.of();
+		}
+		List<EPackage> reached = new ArrayList<>();
+		for (Object key : packageRegistry.keySet().toArray()) {
+			EPackage pkg = packageRegistry.getEPackage((String) key);
+			if (pkg != null && isNamed(pkg, path.get(0)) && !reached.contains(pkg)) {
+				reached.add(pkg);
 			}
 		}
-		for (int segment = 1; segment < path.size(); segment++) {
+		return descend(reached, path.subList(1, path.size()));
+	}
+
+	/** The subpackages the remaining segments name, one segment at a time. */
+	private static List<EPackage> descend(List<EPackage> reached, List<String> remaining) {
+		for (String segment : remaining) {
 			List<EPackage> nested = new ArrayList<>();
 			for (EPackage pkg : reached) {
 				for (EPackage sub : pkg.getESubpackages()) {
-					if (isNamed(sub, path.get(segment))) {
+					if (isNamed(sub, segment)) {
 						nested.add(sub);
 					}
 				}

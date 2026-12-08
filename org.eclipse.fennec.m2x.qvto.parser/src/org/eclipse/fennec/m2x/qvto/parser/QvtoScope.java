@@ -46,6 +46,8 @@ import org.eclipse.fennec.m2x.ocl.parser.AbstractExpressionBuilder;
  * @param unknownProperties the properties that resolved nowhere while the expressions were
  *        built, checked again once the unit is complete (#430)
  * @param declaredPackages the metamodels this unit declared, in declaration order
+ * @param modelTypes the metamodel of each {@code modeltype}, by the name it declared — the
+ *        qualifier of its types (§8.2.1.6, #442)
  * @param definitions the signatures of the unit's helpers and queries, collected before any
  *        body is built, so that a call is typed and checked wherever it stands (#378)
  * @param mappingResults the declared result type of each mapping, by name, for typing a
@@ -61,6 +63,7 @@ record QvtoScope(
 		List<QvtoExpressionBuilder.UnknownProperty> unknownProperties,
 		List<QvtoExpressionBuilder.UnresolvedType> unresolvedTypes,
 		Set<EPackage> declaredPackages,
+		Map<String, List<EPackage>> modelTypes,
 		List<AbstractExpressionBuilder.Definition> definitions,
 		Map<String, List<EClassifier>> mappingResults) {
 
@@ -72,6 +75,7 @@ record QvtoScope(
 		Objects.requireNonNull(unknownProperties, "unknownProperties must not be null");
 		Objects.requireNonNull(unresolvedTypes, "unresolvedTypes must not be null");
 		Objects.requireNonNull(declaredPackages, "declaredPackages must not be null");
+		Objects.requireNonNull(modelTypes, "modelTypes must not be null");
 		Objects.requireNonNull(definitions, "definitions must not be null");
 		Objects.requireNonNull(mappingResults, "mappingResults must not be null");
 	}
