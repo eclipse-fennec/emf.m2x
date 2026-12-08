@@ -434,14 +434,6 @@ public class QvtoEvaluator {
 			}
 		}
 
-		// Register configuration properties — undefined ones get null
-		for (EStructuralFeature configProp : transformation.getConfigProperty()) {
-			String propName = configProp.getName();
-			if (propName != null && env.lookup(propName) == null) {
-				env.define(propName, null);
-			}
-		}
-
 		// §8.1.18: 'this' represents the transformation instance
 		env.define("this", transformation);
 
@@ -449,6 +441,22 @@ public class QvtoEvaluator {
 		aliasRegistry.build();
 		// §8.3.19: Build predefined tag registry (proxy, topclasses)
 		tagRegistry.build();
+
+		// §8.4.7: a configuration property's value comes from the execution context, and the
+		// initial value it declares is what it runs with when the context supplies none (#443).
+		// A supplied value wins — it is in the environment already, as is a model parameter of
+		// the same name. The initialisers are evaluated here, beside those of the module
+		// properties below, so both see the same environment.
+		for (EStructuralFeature configProp : transformation.getConfigProperty()) {
+			String propName = configProp.getName();
+			if (propName == null || env.lookup(propName) != null) {
+				continue;
+			}
+			EAnnotation init = configProp.getEAnnotation(QvtoParserSupport.CONFIG_INIT_ANNOTATION);
+			OclExpression initExpression = init == null || init.getContents().isEmpty() ? null
+					: (OclExpression) init.getContents().get(0);
+			env.define(propName, initExpression == null ? null : eval(initExpression));
+		}
 
 		// Initialize module-level properties (property name : Type = init;)
 		for (Variable moduleVar : transformation.getOwnedVariable()) {
