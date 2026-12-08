@@ -198,7 +198,7 @@ class QvtoE2eTagTypedefTest extends AbstractQvtoEngineTest {
 	// ==== #499: a unit-level declaration beside a braced transformation ====
 
 	@Test
-	@DisplayName("a unit-level typedef beside a braced transformation is seen in the braces (#499)")
+	@DisplayName("a unit-level typedef below a braced transformation is seen in the braces (#499)")
 	void typedefBesideBracedTransformation_afterIt_resolves() throws Exception {
 		// §8.4.7 <topLevel> ::= <import>* <unit_element>*, and <unit_element> holds a
 		// transformation and a typedef alike: a braced transformation with module elements beside
@@ -218,7 +218,7 @@ class QvtoE2eTagTypedefTest extends AbstractQvtoEngineTest {
 	}
 
 	@Test
-	@DisplayName("a unit-level typedef before a braced transformation is seen in the braces")
+	@DisplayName("a unit-level typedef above a braced transformation is seen in the braces")
 	void typedefBesideBracedTransformation_beforeIt_resolves() throws Exception {
 		QvtoExecutionResult result = execute("""
 				typedef PersonName = String;
@@ -234,8 +234,9 @@ class QvtoE2eTagTypedefTest extends AbstractQvtoEngineTest {
 	}
 
 	@Test
-	@DisplayName("a unit-level intermediate class beside a braced transformation is seen in it")
-	void intermediateClassBesideBracedTransformation_resolves() throws Exception {
+	@DisplayName("a unit-level intermediate class above a braced transformation is seen in it")
+	void intermediateClassBesideBracedTransformation_beforeIt_resolves() throws Exception {
+		// the second script of the issue, word for word
 		QvtoExecutionResult result = execute("""
 				intermediate class Tmp { label : String; }
 				transformation test() {
@@ -250,13 +251,44 @@ class QvtoE2eTagTypedefTest extends AbstractQvtoEngineTest {
 	}
 
 	@Test
-	@DisplayName("a unit-level helper beside a braced transformation keeps working")
-	void helperBesideBracedTransformation_resolves() throws Exception {
+	@DisplayName("a unit-level intermediate class below a braced transformation is seen in it")
+	void intermediateClassBesideBracedTransformation_afterIt_resolves() throws Exception {
+		QvtoExecutionResult result = execute("""
+				transformation test() {
+				    main() {
+				        var a := object Tmp { label := 'l'; };
+				        log(a.label);
+				    }
+				}
+				intermediate class Tmp { label : String; }
+				""");
+		assertSuccess(result);
+		assertLogged(result, "l");
+	}
+
+	@Test
+	@DisplayName("a unit-level helper below a braced transformation keeps working")
+	void helperBesideBracedTransformation_afterIt_resolves() throws Exception {
+		// what already worked before #499, and the reason a unit-level declaration is taken to be
+		// the transformation's own rather than the mixed form being refused
 		QvtoExecutionResult result = execute("""
 				transformation test() {
 				    main() { log(greet()); }
 				}
 				helper greet() : String { return 'hi'; }
+				""");
+		assertSuccess(result);
+		assertLogged(result, "hi");
+	}
+
+	@Test
+	@DisplayName("a unit-level helper above a braced transformation keeps working")
+	void helperBesideBracedTransformation_beforeIt_resolves() throws Exception {
+		QvtoExecutionResult result = execute("""
+				helper greet() : String { return 'hi'; }
+				transformation test() {
+				    main() { log(greet()); }
+				}
 				""");
 		assertSuccess(result);
 		assertLogged(result, "hi");
