@@ -261,6 +261,20 @@ so what the script says decides before what the JVM happens to hold. If a model 
 the unit declared carry the same name and disagree about the type, that is reported rather than
 decided — rename the model type.
 
+The name is a type of its own as well, not only a qualifier: §8.2.1.6 makes a model type "a
+subclass of Class", and §8.1.21 declares a variable with one. Its values are models — what a model
+parameter carries — so a helper can take one:
+
+```qvto
+modeltype E uses 'http://www.eclipse.org/emf/2002/Ecore';
+transformation T(in s : E, out t : E) {
+    helper count(m : E) : Integer { return m.objectsOfType(E::EClass)->size(); }
+    main() { var m : E := s; log(count(m).repr()); }
+}
+```
+
+A model type named like a type of the metamodel it declares leaves the name with two readings and
+is reported (§8.4.8.1).
 
 #### Where a declaration may stand (#499)
 

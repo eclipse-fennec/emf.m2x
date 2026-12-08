@@ -172,6 +172,8 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 	private final List<QvtoExpressionBuilder.UnknownProperty> unknownProperties = new ArrayList<>();
 	/** Type names that resolved nowhere, checked once the unit is complete (#484). */
 	private final List<QvtoExpressionBuilder.UnresolvedType> unresolvedTypes = new ArrayList<>();
+	/** The model types the unit declares, by name: §8.2.1.6 makes each of them a type. */
+	private final Map<String, ModelType> declaredModelTypes = new LinkedHashMap<>();
 	/** What this unit knows so far, shared with every expression builder it creates. */
 	private final QvtoScope scope;
 	private String intermediatePackageUri;
@@ -181,7 +183,8 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 		this.packageRegistry = packageRegistry;
 		this.environment = QvtoEnvironment.root();
 		this.scope = new QvtoScope(importedModuleStubs, localTypes, diagnostics, warnings, unknownProperties,
-				unresolvedTypes, declaredPackages, modelTypes, definitions, mappingResults);
+				unresolvedTypes, declaredPackages, modelTypes, declaredModelTypes, definitions,
+				mappingResults);
 		this.expressionBuilder = new QvtoExpressionBuilder(environment, packageRegistry, scope);
 	}
 
@@ -493,6 +496,9 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 	public ModelType visitModeltypeDecl(QvtOParser.ModeltypeDeclContext ctx) {
 		ModelType modelType = QVTO.createModelType();
 		modelType.setName(QvtoExpressionBuilder.qvtoIdentifierText(ctx.qvtoIdentifier()));
+		// §8.2.1.6: "A model type is defined as a subclass of Class", so its name is a type name
+		// as well as a qualifier — §8.1.21 declares a variable with one
+		declaredModelTypes.putIfAbsent(modelType.getName(), modelType);
 
 		// Conformance kind from STRING_LITERAL or DOUBLE_QUOTED_STRING (e.g., "strict", "effective")
 		if (ctx.STRING_LITERAL() != null) {

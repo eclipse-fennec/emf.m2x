@@ -362,6 +362,73 @@ class QvtoModelTypeQualifierTest {
 		assertLogged(result, "John3");
 	}
 
+	// ==== A model type is a type (§8.2.1.6, §8.1.21) ====
+
+	@Test
+	@DisplayName("a variable may be declared with a model type")
+	void aVariable_mayBeDeclaredWithAModelType() throws Exception {
+		// §8.1.21 declares one: `var qvtSpec : QVT;`, and §8.2.1.6 has a model type be "a
+		// subclass of Class so that it is possible to define operations and properties on it"
+		QvtoExecutionResult result = run("""
+				modeltype E uses '%s';
+				transformation T(in s : E, out t : E) {
+				    main() {
+				        var m : E := s;
+				        log('var=' + m.objectsOfType(E::EClass)->size().repr());
+				    }
+				}
+				""".formatted(ECORE), new BasicQvtoModelExtent(river()), new BasicQvtoModelExtent());
+
+		assertTrue(result.isSuccess(), () -> "diagnostics: " + result.diagnostics());
+		assertLogged(result, "var=3");
+	}
+
+	@Test
+	@DisplayName("a helper may take a model type as a parameter")
+	void aHelper_mayTakeAModelType() throws Exception {
+		QvtoExecutionResult result = run("""
+				modeltype E uses '%s';
+				transformation T(in s : E, out t : E) {
+				    helper count(m : E) : Integer { return m.objectsOfType(E::EClass)->size(); }
+				    main() { log('helper=' + count(s).repr()); }
+				}
+				""".formatted(ECORE), new BasicQvtoModelExtent(river()), new BasicQvtoModelExtent());
+
+		assertTrue(result.isSuccess(), () -> "diagnostics: " + result.diagnostics());
+		assertLogged(result, "helper=3");
+	}
+
+	@Test
+	@DisplayName("a model type declared below the braces is a type there too")
+	void aModelTypeBelowTheBraces_isATypeThere() throws Exception {
+		QvtoExecutionResult result = run("""
+				transformation T(in s : E, out t : E) {
+				    helper count(m : E) : Integer { return m.objectsOfType(E::EClass)->size(); }
+				    main() { log('helper=' + count(s).repr()); }
+				}
+				modeltype E uses '%s';
+				""".formatted(ECORE), new BasicQvtoModelExtent(river()), new BasicQvtoModelExtent());
+
+		assertTrue(result.isSuccess(), () -> "diagnostics: " + result.diagnostics());
+		assertLogged(result, "helper=3");
+	}
+
+	@Test
+	@DisplayName("a model type named like a type of a declared metamodel is reported")
+	void aModelTypeNamedLikeAType_isReported() {
+		// §8.4.8.1: "If the resolution rule provides more than one result, the specification is
+		// erroneous" — 'Thing' is the model type and a class of the metamodel it declares
+		QvtoParseException rejected = assertThrows(QvtoParseException.class, () -> run("""
+				modeltype Thing uses '%s';
+				transformation T(in s : Thing, out t : Thing) {
+				    main() { var x : Thing; log('x'); }
+				}
+				""".formatted(V1), new BasicQvtoModelExtent(), new BasicQvtoModelExtent()));
+
+		assertTrue(rejected.getMessage().contains("'Thing' is a model type and a type of a"),
+				rejected.getMessage());
+	}
+
 	// --- helpers ---
 
 	private QvtoExecutionResult run(String source, QvtoModelExtent... extents) throws Exception {
