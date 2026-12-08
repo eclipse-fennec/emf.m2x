@@ -195,6 +195,73 @@ class QvtoE2eTagTypedefTest extends AbstractQvtoEngineTest {
 		assertLogged(result, "hi");
 	}
 
+	// ==== #499: a unit-level declaration beside a braced transformation ====
+
+	@Test
+	@DisplayName("a unit-level typedef beside a braced transformation is seen in the braces (#499)")
+	void typedefBesideBracedTransformation_afterIt_resolves() throws Exception {
+		// §8.4.7 <topLevel> ::= <import>* <unit_element>*, and <unit_element> holds a
+		// transformation and a typedef alike: a braced transformation with module elements beside
+		// it is well-formed. A unit-level helper is already the transformation's own, so a
+		// unit-level typedef is too, wherever it stands.
+		QvtoExecutionResult result = execute("""
+				transformation test() {
+				    main() {
+				        var name : PersonName := 'John';
+				        log(name);
+				    }
+				}
+				typedef PersonName = String;
+				""");
+		assertSuccess(result);
+		assertLogged(result, "John");
+	}
+
+	@Test
+	@DisplayName("a unit-level typedef before a braced transformation is seen in the braces")
+	void typedefBesideBracedTransformation_beforeIt_resolves() throws Exception {
+		QvtoExecutionResult result = execute("""
+				typedef PersonName = String;
+				transformation test() {
+				    main() {
+				        var name : PersonName := 'John';
+				        log(name);
+				    }
+				}
+				""");
+		assertSuccess(result);
+		assertLogged(result, "John");
+	}
+
+	@Test
+	@DisplayName("a unit-level intermediate class beside a braced transformation is seen in it")
+	void intermediateClassBesideBracedTransformation_resolves() throws Exception {
+		QvtoExecutionResult result = execute("""
+				intermediate class Tmp { label : String; }
+				transformation test() {
+				    main() {
+				        var a := object Tmp { label := 'l'; };
+				        log(a.label);
+				    }
+				}
+				""");
+		assertSuccess(result);
+		assertLogged(result, "l");
+	}
+
+	@Test
+	@DisplayName("a unit-level helper beside a braced transformation keeps working")
+	void helperBesideBracedTransformation_resolves() throws Exception {
+		QvtoExecutionResult result = execute("""
+				transformation test() {
+				    main() { log(greet()); }
+				}
+				helper greet() : String { return 'hi'; }
+				""");
+		assertSuccess(result);
+		assertLogged(result, "hi");
+	}
+
 	// ---- Helpers ----
 
 	private static void assertSuccess(QvtoExecutionResult result) {
