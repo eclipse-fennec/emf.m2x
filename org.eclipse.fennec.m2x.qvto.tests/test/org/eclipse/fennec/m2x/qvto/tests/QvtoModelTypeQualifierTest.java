@@ -221,6 +221,147 @@ class QvtoModelTypeQualifierTest {
 		assertLogged(result, "made=madetrue3");
 	}
 
+	// ==== #502: where the modeltype stands ====
+
+	@Test
+	@DisplayName("a modeltype below a braced transformation is seen inside the braces (#502)")
+	void aModeltypeBelowABracedTransformation_isSeenInTheBraces() throws Exception {
+		// §8.4.7 puts a modeltype and a transformation in one list of unit elements, with no
+		// ordering between them, and §8.4.8.1 resolves a type name against the model types
+		// "declared in the module"
+		QvtoExecutionResult result = run("""
+				transformation T(in s : E, out t : E) {
+				    main() { log('n=' + s.objectsOfType(E::EClass)->size().repr()); }
+				}
+				modeltype E uses '%s';
+				""".formatted(ECORE), new BasicQvtoModelExtent(river()), new BasicQvtoModelExtent());
+
+		assertTrue(result.isSuccess(), () -> "diagnostics: " + result.diagnostics());
+		assertLogged(result, "n=3");
+	}
+
+	@Test
+	@DisplayName("a modeltype below the braces qualifies by its package name too")
+	void aModeltypeBelowTheBraces_qualifiesByPackageName() throws Exception {
+		QvtoExecutionResult result = run("""
+				transformation T(in s : E, out t : E) {
+				    main() { log('n=' + s.objectsOfType(ecore::EClass)->size().repr()); }
+				}
+				modeltype E uses '%s';
+				""".formatted(ECORE), new BasicQvtoModelExtent(river()), new BasicQvtoModelExtent());
+
+		assertTrue(result.isSuccess(), () -> "diagnostics: " + result.diagnostics());
+		assertLogged(result, "n=3");
+	}
+
+	@Test
+	@DisplayName("an unqualified type name of a modeltype below the braces resolves")
+	void anUnqualifiedTypeName_ofAModeltypeBelowTheBraces_resolves() throws Exception {
+		QvtoExecutionResult result = run("""
+				transformation T(in s : E, out t : E) {
+				    main() { log('n=' + s.objectsOfType(EClass)->size().repr()); }
+				}
+				modeltype E uses '%s';
+				""".formatted(ECORE), new BasicQvtoModelExtent(river()), new BasicQvtoModelExtent());
+
+		assertTrue(result.isSuccess(), () -> "diagnostics: " + result.diagnostics());
+		assertLogged(result, "n=3");
+	}
+
+	@Test
+	@DisplayName("a modeltype below the braces types the model parameters and a mapping's context")
+	void aModeltypeBelowTheBraces_typesTheDeclarationItself() throws Exception {
+		QvtoModelExtent out = new BasicQvtoModelExtent();
+		QvtoExecutionResult result = run("""
+				transformation T(in s : E, out t : E) {
+				    main() { s.objectsOfType(E::EClass)->map copy(); }
+				    mapping E::EClass::copy() : E::EClass { name := self.name; }
+				}
+				modeltype E uses '%s';
+				""".formatted(ECORE), new BasicQvtoModelExtent(river()), out);
+
+		assertTrue(result.isSuccess(), () -> "diagnostics: " + result.diagnostics());
+		assertEquals(List.of("Gauge", "Bridge", "Weir"), namesIn(out));
+	}
+
+	@Test
+	@DisplayName("a modeltype below an inline library is seen in its braces")
+	void aModeltypeBelowAnInlineLibrary_isSeenInItsBraces() throws Exception {
+		QvtoExecutionResult result = run("""
+				library L {
+				    helper nameOf(c : E::EClass) : String { return c.name; }
+				}
+				transformation T(in s : E, out t : E) {
+				    main() { log('first=' + nameOf(s.objectsOfType(E::EClass)->first())); }
+				}
+				modeltype E uses '%s';
+				""".formatted(ECORE), new BasicQvtoModelExtent(river()), new BasicQvtoModelExtent());
+
+		assertTrue(result.isSuccess(), () -> "diagnostics: " + result.diagnostics());
+		assertLogged(result, "first=Gauge");
+	}
+
+	@Test
+	@DisplayName("a modeltype above the braces keeps resolving")
+	void aModeltypeAboveTheBraces_keepsResolving() throws Exception {
+		QvtoExecutionResult result = run("""
+				modeltype E uses '%s';
+				transformation T(in s : E, out t : E) {
+				    main() { log('n=' + s.objectsOfType(E::EClass)->size().repr()); }
+				}
+				""".formatted(ECORE), new BasicQvtoModelExtent(river()), new BasicQvtoModelExtent());
+
+		assertTrue(result.isSuccess(), () -> "diagnostics: " + result.diagnostics());
+		assertLogged(result, "n=3");
+	}
+
+	@Test
+	@DisplayName("a modeltype below the declaration form keeps resolving")
+	void aModeltypeBelowTheDeclarationForm_keepsResolving() throws Exception {
+		QvtoExecutionResult result = run("""
+				transformation T(in s : E, out t : E);
+				main() { log('n=' + s.objectsOfType(E::EClass)->size().repr()); }
+				modeltype E uses '%s';
+				""".formatted(ECORE), new BasicQvtoModelExtent(river()), new BasicQvtoModelExtent());
+
+		assertTrue(result.isSuccess(), () -> "diagnostics: " + result.diagnostics());
+		assertLogged(result, "n=3");
+	}
+
+	@Test
+	@DisplayName("an nsURI no registry holds is still reported, wherever the modeltype stands")
+	void anUnresolvableNsUri_isStillReported() {
+		QvtoParseException rejected = assertThrows(QvtoParseException.class, () -> run("""
+				transformation T(in s : E, out t : E) {
+				    main() { log('x'); }
+				}
+				modeltype E uses 'http://example.org/m2x/qualifier/nothing';
+				""", new BasicQvtoModelExtent(), new BasicQvtoModelExtent()));
+
+		assertTrue(rejected.getMessage().contains("Failed to resolve metamodel"),
+				rejected.getMessage());
+	}
+
+	@Test
+	@DisplayName("the user guide's example: modeltype, typedef and intermediate class all below")
+	void everyDeclarationBelowItsUse_resolves() throws Exception {
+		QvtoExecutionResult result = run("""
+				transformation T(in s : E, out t : E) {
+				    main() {
+				        var name : PersonName := 'John';
+				        var tmp := object Tmp { label := name; };
+				        log(tmp.label + s.objectsOfType(E::EClass)->size().repr());
+				    }
+				}
+				modeltype E uses '%s';
+				typedef PersonName = String;
+				intermediate class Tmp { label : String; }
+				""".formatted(ECORE), new BasicQvtoModelExtent(river()), new BasicQvtoModelExtent());
+
+		assertTrue(result.isSuccess(), () -> "diagnostics: " + result.diagnostics());
+		assertLogged(result, "John3");
+	}
+
 	// --- helpers ---
 
 	private QvtoExecutionResult run(String source, QvtoModelExtent... extents) throws Exception {
