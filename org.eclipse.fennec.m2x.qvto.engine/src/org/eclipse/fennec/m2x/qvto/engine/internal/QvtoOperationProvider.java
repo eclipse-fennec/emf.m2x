@@ -81,6 +81,8 @@ public class QvtoOperationProvider implements OclOperationProvider {
 	private final Set<String> registeredMappings = new HashSet<>();
 	/** Names and arities of the element operations already registered for collections (#341). */
 	private final Set<String> registeredElementCollects = new HashSet<>();
+	/** Helpers and queries of one name, owner type and arity: the overloads of #506. */
+	private final Map<OverloadKey, List<ImperativeOperation>> overloads = new HashMap<>();
 	private List<OclOperation> operations;
 
 	public QvtoOperationProvider(OperationalTransformation transformation, QvtoEvaluator evaluator,
@@ -622,19 +624,31 @@ public class QvtoOperationProvider implements OclOperationProvider {
 					}
 				} else {
 					int arity = QvtoEvaluator.parameterCount(impOp);
-					ops.add(new OclOperation(
-							name,
-							ownerType,
-							Collections.nCopies(arity, ANY_TYPE),
-							ANY_TYPE,
-							(self, args) -> {
-								// §8.1.19: contextual operation on null → propagate null
-								if (self == null && impOp.getContext() != null) {
-									return null;
+					// §8.2.1.10 tells two operations of one name apart by their parameters, which
+					// the OCL dispatcher does not see: it takes the first registered of the name,
+					// owner and arity, so every overload but the first was unreachable (#506).
+					// One operation is registered for the group and names its member at the call.
+					List<ImperativeOperation> group = overloads.computeIfAbsent(
+							new OverloadKey(name, ownerType, arity), k -> new ArrayList<>());
+					group.add(impOp);
+					if (group.size() == 1) {
+						ops.add(new OclOperation(
+								name,
+								ownerType,
+								Collections.nCopies(arity, ANY_TYPE),
+								ANY_TYPE,
+								(self, args) -> {
+									ImperativeOperation target =
+											QvtoOperationResolver.chooseOverload(group, args);
+									// §8.1.19: contextual operation on null → propagate null
+									if (self == null && target.getContext() != null) {
+										return null;
+									}
+									return evaluator.callFromOcl(args,
+											() -> evaluator.callOperation(target, self, args));
 								}
-								return evaluator.callFromOcl(args, () -> evaluator.callOperation(impOp, self, args));
-							}
-					));
+						));
+					}
 					// §8.2.2.7: list->foo() collects the elements' foo(). Defined on collections,
 					// after the operation itself — a null source takes the first of the name — and
 					// never where the transformation has a foo() of a collection; the standard
@@ -647,6 +661,10 @@ public class QvtoOperationProvider implements OclOperationProvider {
 				}
 			}
 		}
+	}
+
+	/** What the OCL dispatcher tells operations apart by: one key, one registered operation. */
+	private record OverloadKey(String name, EClassifier ownerType, int arity) {
 	}
 
 	/** Whether the transformation defines an operation of this name on a collection. */

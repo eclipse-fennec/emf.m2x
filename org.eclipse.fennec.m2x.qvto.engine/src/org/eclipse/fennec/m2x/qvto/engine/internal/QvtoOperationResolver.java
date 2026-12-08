@@ -14,6 +14,8 @@
  */
 package org.eclipse.fennec.m2x.qvto.engine.internal;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -30,6 +32,7 @@ import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EOperation;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.fennec.m2x.model.qvtoperational.Constructor;
+import org.eclipse.fennec.m2x.model.qvtoperational.DirectionKind;
 import org.eclipse.fennec.m2x.model.qvtoperational.ImperativeOperation;
 import org.eclipse.fennec.m2x.model.qvtoperational.Module;
 import org.eclipse.fennec.m2x.model.qvtoperational.ModuleImport;
@@ -44,6 +47,14 @@ import org.eclipse.fennec.m2x.model.qvtoperational.VarParameter;
  * @since 1.0
  */
 class QvtoOperationResolver {
+
+	/** The OCL primitives a declared type is matched against by name (§8.3.1). */
+	private static final Set<String> PRIMITIVES = Set.of("String", "Integer", "Real", "Boolean");
+
+	private static final Map<Class<?>, Class<?>> BOXED = Map.of(
+			boolean.class, Boolean.class, byte.class, Byte.class, char.class, Character.class,
+			short.class, Short.class, int.class, Integer.class, long.class, Long.class,
+			float.class, Float.class, double.class, Double.class);
 
 	private final OperationalTransformation transformation;
 	private EClass cachedModuleClass;
@@ -228,6 +239,171 @@ class QvtoOperationResolver {
 	static EClassifier contextType(ImperativeOperation op) {
 		VarParameter ctx = op.getContext();
 		return ctx != null ? ctx.getEType() : null;
+	}
+
+	/**
+	 * The overload a call reaches (§8.2.1.10, §8.1.14.3): among operations of one name that take
+	 * the call, the one whose parameters all take their argument, the most specific where several
+	 * do. Where none fits, the one that fits best, so the call still reaches a body and what is
+	 * reported names the nearest miss (#506).
+	 *
+	 * @param candidates the operations of that name the call could mean, in declaration order
+	 * @param args the argument values
+	 * @return the chosen operation, or {@code null} where there is no candidate
+	 */
+	static ImperativeOperation chooseOverload(List<ImperativeOperation> candidates, Object[] args) {
+		if (candidates.size() < 2) {
+			return candidates.isEmpty() ? null : candidates.get(0);
+		}
+		ImperativeOperation best = null;
+		for (ImperativeOperation candidate : candidates) {
+			if (mismatches(candidate, args) == 0 && (best == null || moreSpecific(candidate, best))) {
+				best = candidate;
+			}
+		}
+		if (best != null) {
+			return best;
+		}
+		for (ImperativeOperation candidate : candidates) {
+			if (best == null || mismatches(candidate, args) < mismatches(best, args)) {
+				best = candidate;
+			}
+		}
+		return best;
+	}
+
+	/** The parameters an operation is called with: its own, less the result parameters. */
+	static List<VarParameter> formalParametersOf(ImperativeOperation operation) {
+		List<VarParameter> formals = new ArrayList<>();
+		for (Object param : operation.getEParameters()) {
+			if (param instanceof VarParameter vp && !operation.getResult().contains(vp)) {
+				formals.add(vp);
+			}
+		}
+		return formals;
+	}
+
+	/**
+	 * How many arguments the operation's parameters do not take. An out or inout parameter
+	 * carries a value back rather than in, so what stands there now says nothing about the call.
+	 */
+	private static int mismatches(ImperativeOperation candidate, Object[] args) {
+		int mismatches = 0;
+		List<VarParameter> formals = formalParametersOf(candidate);
+		for (int i = 0; i < formals.size() && i < args.length; i++) {
+			VarParameter formal = formals.get(i);
+			if (formal.getKind() != DirectionKind.OUT && formal.getKind() != DirectionKind.INOUT
+					&& !conforms(formal.getEType(), args[i])) {
+				mismatches++;
+			}
+		}
+		return mismatches;
+	}
+
+	/** Whether every parameter of one operation conforms to the other's, and one is narrower. */
+	private static boolean moreSpecific(ImperativeOperation candidate, ImperativeOperation other) {
+		List<VarParameter> mine = formalParametersOf(candidate);
+		List<VarParameter> theirs = formalParametersOf(other);
+		if (mine.size() != theirs.size()) {
+			return false;
+		}
+		boolean narrower = false;
+		for (int i = 0; i < mine.size(); i++) {
+			EClassifier parameter = mine.get(i).getEType();
+			EClassifier otherParameter = theirs.get(i).getEType();
+			if (parameter == otherParameter) {
+				continue;
+			}
+			if (!conformsTo(parameter, otherParameter)) {
+				return false;
+			}
+			narrower = narrower || !conformsTo(otherParameter, parameter);
+		}
+		return narrower;
+	}
+
+	/** Whether one declared type conforms to another (§8.3.1: Integer conforms to Real). */
+	private static boolean conformsTo(EClassifier narrow, EClassifier wide) {
+		if (narrow == wide || wide == null || wide == EcorePackage.Literals.EOBJECT) {
+			return true;
+		}
+		if (narrow == null) {
+			return false;
+		}
+		if (wide instanceof EClass wideClass) {
+			return narrow instanceof EClass narrowClass && wideClass.isSuperTypeOf(narrowClass);
+		}
+		String widePrimitive = primitiveName(wide);
+		String narrowPrimitive = primitiveName(narrow);
+		if (widePrimitive != null && narrowPrimitive != null) {
+			return widePrimitive.equals(narrowPrimitive)
+					|| "Real".equals(widePrimitive) && "Integer".equals(narrowPrimitive);
+		}
+		Class<?> wideInstance = wide.getInstanceClass();
+		Class<?> narrowInstance = narrow.getInstanceClass();
+		return wideInstance != null && narrowInstance != null
+				&& boxed(wideInstance).isAssignableFrom(boxed(narrowInstance));
+	}
+
+	/**
+	 * Whether a value can stand for a declared type. Null conforms to every type
+	 * (OCL §7.4.7), and a whole number stands for a Real (§8.3.1).
+	 */
+	static boolean conforms(EClassifier declared, Object value) {
+		if (declared == null || value == null) {
+			return true;
+		}
+		if (declared instanceof EClass declaredClass) {
+			return declaredClass == EcorePackage.Literals.EOBJECT || declaredClass.isInstance(value);
+		}
+		String primitive = primitiveName(declared);
+		if (primitive != null) {
+			return switch (primitive) {
+				case "String" -> value instanceof String;
+				case "Boolean" -> value instanceof Boolean;
+				case "Integer" -> isWholeNumber(value);
+				default -> value instanceof Number;
+			};
+		}
+		Class<?> expected = declared.getInstanceClass();
+		return expected == null || boxed(expected).isInstance(value);
+	}
+
+	/**
+	 * The OCL primitive a declared type stands for (§8.3.1), or {@code null} where it is none of
+	 * them. The parser gives a parameter of a helper an {@code EDataType} named like the
+	 * primitive and carrying no instance class, so the name is what there is to go by.
+	 */
+	private static String primitiveName(EClassifier type) {
+		Class<?> instance = type.getInstanceClass();
+		if (instance == null) {
+			String name = type.getName();
+			return PRIMITIVES.contains(name) ? name : null;
+		}
+		instance = boxed(instance);
+		if (instance == String.class) {
+			return "String";
+		}
+		if (instance == Boolean.class) {
+			return "Boolean";
+		}
+		if (instance == Double.class || instance == Float.class || instance == BigDecimal.class) {
+			return "Real";
+		}
+		return isWholeNumberClass(instance) ? "Integer" : null;
+	}
+
+	private static boolean isWholeNumber(Object value) {
+		return value != null && isWholeNumberClass(value.getClass());
+	}
+
+	private static boolean isWholeNumberClass(Class<?> type) {
+		return type == Integer.class || type == Long.class || type == Short.class
+				|| type == Byte.class || type == BigInteger.class;
+	}
+
+	private static Class<?> boxed(Class<?> type) {
+		return BOXED.getOrDefault(type, type);
 	}
 
 	/**

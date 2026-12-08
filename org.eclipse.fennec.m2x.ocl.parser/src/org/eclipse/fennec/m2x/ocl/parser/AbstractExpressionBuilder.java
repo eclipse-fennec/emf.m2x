@@ -1754,6 +1754,7 @@ public class AbstractExpressionBuilder {
 	private boolean typeDefinedOperationCall(OperationCallExp exp, EClassifier receiver) {
 		boolean unitLevel = exp.isIsImplicit() || exp.getOwnedSource() == null;
 		boolean named = false;
+		List<Candidate> candidates = new ArrayList<>();
 		for (Definition definition : definitions) {
 			if (!definition.isOperation() || !definition.name().equals(exp.getName())) {
 				continue;
@@ -1774,23 +1775,94 @@ public class AbstractExpressionBuilder {
 			if (!definition.takes(exp.getOwnedArguments().size() - offset)) {
 				continue;
 			}
-			for (int i = offset; i < exp.getOwnedArguments().size(); i++) {
-				EClassifier argument = exp.getOwnedArguments().get(i).getType();
-				EClassifier parameter = definition.parameterTypes().get(i - offset);
-				if (!OclTypeRules.conformsTo(argument, parameter)) {
-					addTypeFinding("Argument " + (i + 1) + " of " + definition.name() + " is a "
-							+ OclTypeRules.nameOf(argument) + ", but the parameter '" + definition.parameterNames().get(i - offset)
-							+ "' is a " + OclTypeRules.nameOf(parameter), exp.getOwnedArguments().get(i));
-				}
-			}
-			if (definition.type() != null) {
-				exp.setType(copyType(definition.type()));
-			}
-			return true;
+			candidates.add(new Candidate(definition, offset));
 		}
-		// a feature of the unit of that name, only not of this arity: whether an overload with
-		// defaults or of an imported unit takes the call is the evaluator's to find out
-		return named;
+		if (candidates.isEmpty()) {
+			// a feature of the unit of that name, only not of this arity: whether an overload
+			// with defaults or of an imported unit takes the call is the evaluator's to find out
+			return named;
+		}
+		// §8.2.1.10 tells two operations of one name apart by their parameters, so the call
+		// decides which one it is. The first candidate of the right arity used to be taken and
+		// the arguments checked against it, which made every overload but the first unreachable
+		// and reported the call against a declaration it was never meant for (#506).
+		Candidate chosen = choose(exp, candidates);
+		for (int i = chosen.offset(); i < exp.getOwnedArguments().size(); i++) {
+			EClassifier argument = exp.getOwnedArguments().get(i).getType();
+			EClassifier parameter = chosen.definition().parameterTypes().get(i - chosen.offset());
+			if (!OclTypeRules.conformsTo(argument, parameter)) {
+				addTypeFinding("Argument " + (i + 1) + " of " + chosen.definition().name() + " is a "
+						+ OclTypeRules.nameOf(argument) + ", but the parameter '"
+						+ chosen.definition().parameterNames().get(i - chosen.offset())
+						+ "' is a " + OclTypeRules.nameOf(parameter), exp.getOwnedArguments().get(i));
+			}
+		}
+		if (chosen.definition().type() != null) {
+			exp.setType(copyType(chosen.definition().type()));
+		}
+		return true;
+	}
+
+	/** A declaration a call could mean, with the offset its arguments start at. */
+	private record Candidate(Definition definition, int offset) {
+	}
+
+	/**
+	 * The declaration a call means: one whose parameters all take their argument, the most
+	 * specific where several do (§8.1.14.3 orders candidates by how derived their types are).
+	 * Where none fits, the one that fits best, so what is reported is the nearest miss.
+	 */
+	private Candidate choose(OperationCallExp exp, List<Candidate> candidates) {
+		Candidate best = null;
+		for (Candidate candidate : candidates) {
+			if (mismatches(exp, candidate) > 0) {
+				continue;
+			}
+			if (best == null || moreSpecific(candidate.definition(), best.definition())) {
+				best = candidate;
+			}
+		}
+		if (best != null) {
+			return best;
+		}
+		for (Candidate candidate : candidates) {
+			if (best == null || mismatches(exp, candidate) < mismatches(exp, best)) {
+				best = candidate;
+			}
+		}
+		return best;
+	}
+
+	/** How many arguments of the call the candidate's parameters do not take. */
+	private static int mismatches(OperationCallExp exp, Candidate candidate) {
+		int mismatches = 0;
+		for (int i = candidate.offset(); i < exp.getOwnedArguments().size(); i++) {
+			EClassifier argument = exp.getOwnedArguments().get(i).getType();
+			EClassifier parameter = candidate.definition().parameterTypes().get(i - candidate.offset());
+			if (!OclTypeRules.conformsTo(argument, parameter)) {
+				mismatches++;
+			}
+		}
+		return mismatches;
+	}
+
+	/** Whether every parameter of one declaration conforms to the other's, and one is narrower. */
+	private static boolean moreSpecific(Definition candidate, Definition other) {
+		if (candidate.parameterTypes().size() != other.parameterTypes().size()) {
+			return false;
+		}
+		boolean narrower = false;
+		for (int i = 0; i < candidate.parameterTypes().size(); i++) {
+			EClassifier mine = candidate.parameterTypes().get(i);
+			EClassifier theirs = other.parameterTypes().get(i);
+			if (!OclTypeRules.conformsTo(mine, theirs)) {
+				return false;
+			}
+			if (!OclTypeRules.conformsTo(theirs, mine)) {
+				narrower = true;
+			}
+		}
+		return narrower;
 	}
 
 	/**
