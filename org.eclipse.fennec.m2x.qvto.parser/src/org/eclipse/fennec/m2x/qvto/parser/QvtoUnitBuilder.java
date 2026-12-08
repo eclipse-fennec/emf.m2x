@@ -307,6 +307,10 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 				}
 			}
 			preCreateIntermediateClassShells(topLevelElements, transformation);
+			// §8.4.7: a typedef is a unit_element as much as a transformation is, so where it
+			// stands is not what decides — the same pre-pass the braced form has run since #185
+			// was missing here, and only a typedef had to precede its use (#499)
+			preRegisterTypedefs(topLevelElements);
 			collectOperationSignatures(topLevelElements);
 		}
 

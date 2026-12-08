@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.eclipse.fennec.m2x.qvto.api.QvtoExecutionResult;
 import org.eclipse.fennec.m2x.qvto.tests.AbstractQvtoEngineTest;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -130,6 +131,68 @@ class QvtoE2eTagTypedefTest extends AbstractQvtoEngineTest {
 				""");
 		assertSuccess(result);
 		assertLogged(result, "myPackage");
+	}
+
+	// ==== #499: a declaration at compilation-unit level, in the declaration form ====
+
+	@Test
+	@DisplayName("a unit-level typedef resolves where it stands after its use (#499)")
+	void typedefAtUnitLevel_afterItsUse_resolves() throws Exception {
+		// §8.4.7 <topLevel> ::= <import>* <unit_element>*, and a unit_element is a typedef as
+		// much as a transformation: declaration order is not part of the grammar. A typedef in
+		// the braces is pre-registered and may follow its use; at unit level it could not.
+		QvtoExecutionResult result = execute("""
+				transformation test();
+				main() {
+				    var name : PersonName := 'John';
+				    log(name);
+				}
+				typedef PersonName = String;
+				""");
+		assertSuccess(result);
+		assertLogged(result, "John");
+	}
+
+	@Test
+	@DisplayName("a unit-level typedef before its use keeps resolving")
+	void typedefAtUnitLevel_beforeItsUse_resolves() throws Exception {
+		QvtoExecutionResult result = execute("""
+				transformation test();
+				typedef PersonName = String;
+				main() {
+				    var name : PersonName := 'John';
+				    log(name);
+				}
+				""");
+		assertSuccess(result);
+		assertLogged(result, "John");
+	}
+
+	@Test
+	@DisplayName("a unit-level intermediate class after its use already resolved, and still does")
+	void intermediateClassAtUnitLevel_afterItsUse_resolves() throws Exception {
+		QvtoExecutionResult result = execute("""
+				transformation test();
+				main() {
+				    var a := object Tmp { label := 'l'; };
+				    log(a.label);
+				}
+				intermediate class Tmp { label : String; }
+				""");
+		assertSuccess(result);
+		assertLogged(result, "l");
+	}
+
+	@Test
+	@DisplayName("a unit-level helper after its use already resolved, and still does")
+	void helperAtUnitLevel_afterItsUse_resolves() throws Exception {
+		QvtoExecutionResult result = execute("""
+				transformation test();
+				main() { log(greet()); }
+				helper greet() : String { return 'hi'; }
+				""");
+		assertSuccess(result);
+		assertLogged(result, "hi");
 	}
 
 	// ---- Helpers ----
