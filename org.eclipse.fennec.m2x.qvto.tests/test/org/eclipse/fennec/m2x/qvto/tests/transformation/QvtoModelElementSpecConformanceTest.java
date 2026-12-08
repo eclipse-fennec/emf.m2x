@@ -15,6 +15,7 @@
 package org.eclipse.fennec.m2x.qvto.tests.transformation;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,6 +28,7 @@ import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.m2x.qvto.api.BasicQvtoModelExtent;
 import org.eclipse.fennec.m2x.qvto.api.QvtoExecutionResult;
 import org.eclipse.fennec.m2x.qvto.api.QvtoModelExtent;
+import org.eclipse.fennec.m2x.qvto.api.QvtoParseException;
 import org.eclipse.fennec.m2x.qvto.tests.AbstractQvtoEngineTest;
 import org.junit.jupiter.api.Test;
 
@@ -199,5 +201,85 @@ class QvtoModelElementSpecConformanceTest extends AbstractQvtoEngineTest {
 				.anyMatch(d -> d.getMessage().contains(expected));
 		assertTrue(found, "Expected log containing '" + expected
 				+ "' but diagnostics were: " + result.diagnostics());
+	}
+
+	// ==== #509: an unknown name in a type argument ====
+
+	@Test
+	void objectsOfType_anUnknownTypeName_isAParseError() {
+		// §8.3.5.3 Model::objectsOfType(type : Classifier): the argument is a type and nothing
+		// else, so a name that names none has no reading left (#70 decided this for oclIsKindOf)
+		assertRejected("s.objectsOfType(Nope)", "Unknown type (Nope)");
+	}
+
+	@Test
+	void objectsOfKind_anUnknownTypeName_isAParseError() {
+		// §8.3.5.2 Model::objectsOfKind(type : Classifier)
+		assertRejected("s.objectsOfKind(Nope)", "Unknown type (Nope)");
+	}
+
+	@Test
+	void subobjectsOfType_anUnknownTypeName_isAParseError() {
+		// §8.3.4.6 Element::subobjectsOfType(type : Classifier)
+		assertRejected("s.rootObjects()->first().subobjectsOfType(Nope)", "Unknown type (Nope)");
+	}
+
+	@Test
+	void allSubobjectsOfKind_anUnknownTypeName_isAParseError() {
+		// §8.3.4.9 Element::allSubobjectsOfKind(type : Classifier)
+		assertRejected("s.rootObjects()->first().allSubobjectsOfKind(Nope)", "Unknown type (Nope)");
+	}
+
+	@Test
+	void selectByKind_anUnknownTypeName_isAParseError() {
+		// OCL v2.4 §11.9.1 selectByKind(type), reached from a transformation
+		assertRejected("s.rootObjects()->selectByKind(Nope)", "Unknown type (Nope)");
+	}
+
+	@Test
+	void aTypeHeldInAVariable_keepsWorking() throws Exception {
+		// a bound name stays accepted: whether its value may serve as a type is the evaluator's
+		// question, not name resolution's (#70)
+		QvtoExecutionResult result = executeWithExtents("""
+				modeltype SRC uses 'http://test/source/1.0';
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(in s : SRC, out t : TGT) {
+				    main() {
+				        var c := SourceElement;
+				        log('bound=' + s.objectsOfType(c)->size().repr());
+				    }
+				}
+				""", new BasicQvtoModelExtent(createSourceElement("e1", 1)), emptyExtent());
+
+		assertTrue(result.isSuccess(), () -> "Diagnostics: " + result.diagnostics());
+		assertTrue(result.diagnostics().stream().anyMatch(d -> d.getMessage().contains("bound=1")),
+				() -> "Diagnostics: " + result.diagnostics());
+	}
+
+	@Test
+	void aKnownTypeName_keepsWorking() throws Exception {
+		QvtoExecutionResult result = executeWithExtents("""
+				modeltype SRC uses 'http://test/source/1.0';
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(in s : SRC, out t : TGT) {
+				    main() { log('n=' + s.objectsOfType(SourceElement)->size().repr()); }
+				}
+				""", new BasicQvtoModelExtent(createSourceElement("e1", 1)), emptyExtent());
+
+		assertTrue(result.isSuccess(), () -> "Diagnostics: " + result.diagnostics());
+		assertTrue(result.diagnostics().stream().anyMatch(d -> d.getMessage().contains("n=1")),
+				() -> "Diagnostics: " + result.diagnostics());
+	}
+
+	/** Parses a main() with that body and expects the message. */
+	private static void assertRejected(String expression, String message) {
+		QvtoParseException rejected = assertThrows(QvtoParseException.class, () -> parse("""
+				modeltype SRC uses 'http://test/source/1.0';
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(in s : SRC, out t : TGT) {
+				    main() { log(%s->size().repr()); }
+				}
+				""".formatted(expression)));
+		assertTrue(rejected.getMessage().contains(message), rejected.getMessage());
 	}
 }

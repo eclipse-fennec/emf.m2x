@@ -323,9 +323,22 @@ its metamodel; the metamodels of the unit are read before any body is built (#50
 at the top of the unit is the convention of the spec's own examples, not a rule.
 
 A qualified name that none of this resolves is an error at parse rather than at run time: `parse`
-fails with *Unknown type (…)*, and every unresolved name of the unit is listed at once. An
-unqualified name that names no type is read as a variable, so a typo there is reported at run time
-as *Unresolved variable: …*.
+fails with *Unknown type (…)*, and every unresolved name of the unit is listed at once.
+
+An unqualified name is rejected the same way wherever only a type can stand: a `: Type`
+annotation, `new T()`, the argument of `oclIsKindOf`, `oclIsTypeOf` and `oclAsType`, and the
+argument of the operations the spec declares with `type : Classifier` — `objectsOfType`,
+`objectsOfKind`, `subobjectsOfType`, `subobjectsOfKind`, `allSubobjectsOfType`,
+`allSubobjectsOfKind` (§8.3.4.6–9, §8.3.5.2–3) and `selectByKind`, `selectByType` (#509).
+Elsewhere a bare name that names no type is a variable, bound by the execution context or
+reported at run time as *Unresolved variable: …*; a type held in a variable may stand in a type
+position, and what its value is belongs to the run:
+
+```qvto
+var c := SourceElement;
+s.objectsOfType(c)       -- parses: c is bound
+s.objectsOfType(Nope)    -- QvtoParseException: Unknown type (Nope)
+```
 
 
 ### 3.4 OSGi Setup
