@@ -261,6 +261,7 @@ so what the script says decides before what the JVM happens to hold. If a model 
 the unit declared carry the same name and disagree about the type, that is reported rather than
 decided — rename the model type.
 
+
 #### Where a declaration may stand (#499)
 
 §8.4.7 writes the top level as `<import>* <unit_element>*`, and a `<unit_element>` is an import,
@@ -288,38 +289,29 @@ four places a declaration can be written:
 - in the braces of `library L { ... }`, before or after its use
 
 Every declaration of the unit is registered before any body is built, so this parses and logs
-`John`, with both declarations below the `main()` that uses them:
+`John`, with all three declarations below the `main()` that uses them:
 
 ```qvto
-modeltype E uses 'http://www.eclipse.org/emf/2002/Ecore';
 transformation T(in s : E, out t : E) {
     main() {
         var name : PersonName := 'John';
         var tmp := object Tmp { label := name; };
-        log(tmp.label);
+        log(tmp.label + s.objectsOfType(E::EClass)->size().repr());
     }
 }
+modeltype E uses 'http://www.eclipse.org/emf/2002/Ecore';
 typedef PersonName = String;
 intermediate class Tmp { label : String; }
 ```
 
-**`modeltype` is the exception.** A braced transformation is built where it stands, so a metamodel
-named inside its braces has to be declared above them:
+A `modeltype` is a unit element like the rest (§8.4.7), so it may stand below the braces that use
+its metamodel; the metamodels of the unit are read before any body is built (#502). Writing them
+at the top of the unit is the convention of the spec's own examples, not a rule.
 
-```qvto
-transformation T(in s : E, out t : E) {
-    main() { log(s.objectsOfType(E::EClass)->size().repr()); }
-}
-modeltype E uses 'http://www.eclipse.org/emf/2002/Ecore';
--- QvtoParseException: QVT-O resolution error: Unknown type (E::EClass)
-```
-
-In the declaration form the same `modeltype` may stand anywhere, because the bodies are built
-after the whole unit has been read. Writing every `modeltype` at the top of the unit keeps the
-question from arising.
-
-A name that none of this resolves is an error at parse rather than at run time: `parse` fails with
-*Unknown type (…)*, and every unresolved name of the unit is listed at once.
+A qualified name that none of this resolves is an error at parse rather than at run time: `parse`
+fails with *Unknown type (…)*, and every unresolved name of the unit is listed at once. An
+unqualified name that names no type is read as a variable, so a typo there is reported at run time
+as *Unresolved variable: …*.
 
 
 ### 3.4 OSGi Setup

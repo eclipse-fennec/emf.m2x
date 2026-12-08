@@ -217,14 +217,22 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 		List<ModelType> modelTypes = new ArrayList<>();
 		List<Library> inlineLibraries = new ArrayList<>();
 
+		// §8.4.7 puts a modeltype and a transformation in one list of unit elements, with no
+		// ordering between them, and §8.4.8.1 resolves a type name against the model types
+		// "declared in the module". The metamodels of the unit are therefore registered before
+		// anything that names their types is built (#502).
+		for (QvtOParser.UnitElementContext elemCtx : ctx.unitElement()) {
+			if (elemCtx.modeltypeDecl() != null) {
+				modelTypes.add(visitModeltypeDecl(elemCtx.modeltypeDecl()));
+			}
+		}
+
 		for (QvtOParser.UnitElementContext elemCtx : ctx.unitElement()) {
 			if (elemCtx.transformationDef() != null) {
 				transformation = visitTransformationDef(elemCtx.transformationDef());
 			} else if (elemCtx.libraryDef() != null) {
 				Library lib = visitLibraryDef(elemCtx.libraryDef());
 				inlineLibraries.add(lib);
-			} else if (elemCtx.modeltypeDecl() != null) {
-				modelTypes.add(visitModeltypeDecl(elemCtx.modeltypeDecl()));
 			}
 		}
 
