@@ -341,6 +341,36 @@ s.objectsOfType(Nope)    -- QvtoParseException: Unknown type (Nope)
 ```
 
 
+#### The reflective operations of EObject (#459)
+
+Ecore declares `eClass`, `eContainer`, `eContainingFeature`, `eContainmentFeature`, `eContents`,
+`eAllContents`, `eCrossReferences`, `eIsProxy`, `eResource`, `eGet`, `eSet`, `eIsSet` and
+`eUnset` on `EObject`, and the engine serves them on any model object — a generated one or a
+dynamic one, with or without `oclAsType(ecore::EObject)`:
+
+```qvto
+modeltype ECORE uses 'http://www.eclipse.org/emf/2002/Ecore';
+modeltype SRC uses 'http://example.org/source/1.0';
+modeltype TGT uses 'http://example.org/target/1.0';
+transformation T(in s : SRC, out t : TGT) {
+    helper featureOf(o : ecore::EObject, name : String) : ecore::EStructuralFeature {
+        return o.eClass().eAllStructuralFeatures->select(f | f.name = name)->first();
+    }
+    main() {
+        var e := s.rootObjects()->first();
+        log(e.eClass().name);                        -- the metaclass, reflectively
+        log(e.eIsSet(featureOf(e, 'name')).repr());  -- stated, or holding its default?
+    }
+}
+```
+
+`eIsSet` is the only way to tell an unset attribute from one that holds its default: reading it
+answers the default either way, so a transformation that must not write a value the source never
+stated needs it. `eContents()`, `eAllContents()` and `eCrossReferences()` answer a copy, so a read
+cannot change the model. QVT-O's own `container()` and `oclContainer()` (§8.3.4) are unchanged.
+`eInvoke` is not served: it is the mechanism these stand in for.
+
+
 ### 3.4 OSGi Setup
 
 `DefaultQvtoEngine` publishes `QvtoEngine` as a **PROTOTYPE**-scoped service. Every `@Reference` injection gets its own engine with its own caches, so one consumer's warm-up and another's memory footprint stay separate.
@@ -988,6 +1018,10 @@ if (result.hasFatalError()) {
 ```
 
 `isSuccess()` is true when no diagnostic is `ERROR` or worse; `hasFatalError()` when one is `CANCEL`.
+
+What an operation call does is reported here and not thrown: a model operation that raises, an
+argument EMF refuses, an operation a dynamic object does not have — each ends as an ERROR in this
+list, so a caller reading the result never has to catch an exception from the run (#459).
 
 ### 9.3 Severity Levels
 
