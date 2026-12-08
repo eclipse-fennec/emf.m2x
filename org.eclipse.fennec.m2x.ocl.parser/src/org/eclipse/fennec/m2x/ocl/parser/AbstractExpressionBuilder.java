@@ -1662,13 +1662,27 @@ public class AbstractExpressionBuilder {
 	}
 
 	/**
-	 * The operations whose argument is a type rather than a value: OCL v2.4 §13.2 —
-	 * "A TypeExp is an expression used to refer to an existing type within an expression. It
-	 * is used in particular to pass the reference of the type when invoking the operations
-	 * oclIsKindOf, oclIsTypeOf, and oclAsType."
+	 * The operations of OCL whose argument is a type rather than a value: §13.2 — "A TypeExp is
+	 * an expression used to refer to an existing type within an expression. It is used in
+	 * particular to pass the reference of the type when invoking the operations oclIsKindOf,
+	 * oclIsTypeOf, and oclAsType" — and §11.9.1, where {@code selectByKind(type)} and
+	 * {@code selectByType(type)} take one as well.
 	 */
 	private static final Set<String> TYPE_ARGUMENT_OPERATIONS =
-			Set.of("oclIsKindOf", "oclIsTypeOf", "oclAsType");
+			Set.of("oclIsKindOf", "oclIsTypeOf", "oclAsType", "selectByKind", "selectByType");
+
+	/** Those, and the ones a language on top of OCL declares with a type parameter. */
+	private final Set<String> typeArgumentOperations = new HashSet<>(TYPE_ARGUMENT_OPERATIONS);
+
+	/**
+	 * Declares further operations whose argument is a type, for a language built on OCL: QVT-O
+	 * has its own (§8.3.4, §8.3.5), and an unknown name in their argument is as wrong there.
+	 *
+	 * @param names the operation names
+	 */
+	public void declareTypeArgumentOperations(Collection<String> names) {
+		typeArgumentOperations.addAll(names);
+	}
 
 	public void resolveOperation(OperationCallExp exp, String opName) {
 		exp.setName(opName);
@@ -1887,8 +1901,8 @@ public class AbstractExpressionBuilder {
 	 * <p>An unqualified name that resolves to nothing becomes an external variable, because
 	 * {@link org.eclipse.fennec.m2x.ocl.api.OclContext} can bind variables at evaluation time
 	 * and a name unknown at parse time is therefore not necessarily wrong. In the argument of
-	 * {@code oclIsKindOf}, {@code oclIsTypeOf} or {@code oclAsType} it <em>is</em> wrong: the
-	 * spec has a type there and nothing else, so a name that names no type has no reading left.
+	 * an operation the spec declares with a type parameter it <em>is</em> wrong: the spec has a
+	 * type there and nothing else, so a name that names no type has no reading left.
 	 *
 	 * <p>Without this, the mistake survived until evaluation and then reported "Unresolved
 	 * variable" — the wrong noun, at the wrong time, and only for a caller who asked for
@@ -1902,7 +1916,7 @@ public class AbstractExpressionBuilder {
 	 * value, and answering it belongs to evaluation, not to name resolution.
 	 */
 	private void rejectUnknownTypeArgument(OperationCallExp exp, String opName) {
-		if (!TYPE_ARGUMENT_OPERATIONS.contains(opName) || exp.getOwnedArguments().size() != 1) {
+		if (!typeArgumentOperations.contains(opName) || exp.getOwnedArguments().size() != 1) {
 			return;
 		}
 		if (!(exp.getOwnedArguments().get(0) instanceof VariableExp varExp)) {

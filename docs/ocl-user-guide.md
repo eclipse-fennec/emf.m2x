@@ -341,7 +341,7 @@ parser.parse("Status::UNKNOWN", personClass);
 
 An **unqualified** name is not rejected in a *value* position. A bare name that matches no property and no classifier becomes an external variable reference, which `OclContext` can bind at evaluation time — rejecting it would break context variables.
 
-In a **type** position it is rejected, because there is no second reading available there. The argument of `oclIsKindOf`, `oclIsTypeOf` and `oclAsType` is a type by definition (OCL v2.4 §13.2: a `TypeExp` refers to an *existing* type), as is every `: Type` annotation:
+In a **type** position it is rejected, because there is no second reading available there. The argument of `oclIsKindOf`, `oclIsTypeOf` and `oclAsType` is a type by definition (OCL v2.4 §13.2: a `TypeExp` refers to an *existing* type), as is the argument of `selectByKind` and `selectByType` (§11.9.1) and every `: Type` annotation:
 
 ```java
 parser.parse("self.oclIsKindOf(NoSuchType)", bookClass);

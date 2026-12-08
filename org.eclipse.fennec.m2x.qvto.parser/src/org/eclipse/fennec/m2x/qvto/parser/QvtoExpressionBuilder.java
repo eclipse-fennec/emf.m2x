@@ -413,6 +413,7 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 		// §8.4.5(2): an element or a collection may stand as a condition
 		support.setImplicitConditions(true);
 		support.useSignatures(QvtoLibrarySignatures.QVTO);
+		support.declareTypeArgumentOperations(TYPE_ARGUMENT_OPERATIONS);
 		support.declareDefinitions(scope.definitions());
 		// helpers of an imported unit are not known here: one may share a library name (#378)
 		support.setOpenOperationScope(!scope.importedModuleStubs().isEmpty());
@@ -2451,6 +2452,15 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 						nameCtx.getStart().getCharPositionInLine())
 				: positions.at(message));
 	}
+
+	/**
+	 * The operations of the QVT-O standard library that take a type: §8.3.4.6 to §8.3.4.9
+	 * {@code Element::…subobjectsOf…(type : Classifier)} and §8.3.5.2/§8.3.5.3
+	 * {@code Model::objectsOf…(type : Classifier)}. OCL's own are the parser's (#509).
+	 */
+	private static final Set<String> TYPE_ARGUMENT_OPERATIONS = Set.of(
+			"objectsOfType", "objectsOfKind", "subobjectsOfType", "subobjectsOfKind",
+			"allSubobjectsOfType", "allSubobjectsOfKind");
 
 	private void resolveOperation(OperationCallExp exp, String opName) {
 		// resolved and typed by the shared rules: a metamodel operation by its declaration, a

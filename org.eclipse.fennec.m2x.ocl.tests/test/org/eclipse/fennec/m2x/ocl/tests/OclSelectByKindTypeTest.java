@@ -151,4 +151,26 @@ class OclSelectByKindTypeTest extends AbstractOclTest {
 		assertEquals(6, eval(
 				"Sequence{1, 'a', 2, 'b', 3}->selectByKind(Integer)->sum()", alice));
 	}
+
+	// === #509: an unknown name in the type argument ===
+
+	@Test
+	void selectByKind_anUnknownTypeName_isAParseError() {
+		// OCL v2.4 §11.9.1 selectByKind(type): the argument is a type, so a name that names none
+		// has no reading left — as #70 decided for oclIsKindOf
+		assertTypeError("self.employees->selectByKind(Nope)", company, "Unknown type (Nope)");
+	}
+
+	@Test
+	void selectByType_anUnknownTypeName_isAParseError() {
+		assertTypeError("self.employees->selectByType(Nope)", company, "Unknown type (Nope)");
+	}
+
+	@Test
+	void selectByKind_aTypeHeldInALetVariable_keepsWorking() throws OclParseException {
+		// a bound name stays accepted: what its value is belongs to evaluation (#70)
+		Object result = eval("let t = Person in self.employees->selectByKind(t)", company);
+		assertTrue(result instanceof Collection<?>);
+		assertEquals(2, ((Collection<?>) result).size());
+	}
 }
