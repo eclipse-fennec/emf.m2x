@@ -182,12 +182,9 @@ class QvtoE2eMappingOverloadTest extends AbstractQvtoEngineTest {
 	@Test
 	void twoMappingsOfOneSignature_areNotToldApartByTheirGuards() {
 		// §8.1.14.2: "One mapping overloads another when the overloading source type extends
-		// the overloaded source type and when the overloading and overloaded mappings have same
-		// name and parameter count", and §8.1.14.3 orders the candidates by their context types.
-		// An implicit disjunction is therefore grounded in the source types, and a guard chooses
-		// among candidates rather than making two declarations distinct. These two are one
-		// signature declared twice, which §8.2.1.10 refuses — as it already did for the same
-		// pair written with a context (#501). Use explicit disjuncts, or distinct source types.
+		// the overloaded source type": an implicit disjunction is grounded in the source types,
+		// so a guard chooses among candidates rather than making two declarations distinct.
+		// These two are one signature declared twice, which §8.2.1.10 refuses (#501).
 		QvtoParseException rejected = assertThrows(QvtoParseException.class, () -> parse("""
 				transformation test() {
 				    mapping doWork()
@@ -476,9 +473,7 @@ class QvtoE2eMappingOverloadTest extends AbstractQvtoEngineTest {
 	// §8.1.14.2 + §8.1.14.3: guards choose among the candidates of an implicit disjunction,
 	// which is grounded in the source types: SpecialSourceElement extends SourceElement, so
 	// these two mappings of one name and parameter count are an implicit disjunction, and the
-	// more derived candidate is offered its guard first. This used to be a second copy of the
-	// script in twoMappingsOfOneSignature_areNotToldApartByTheirGuards — two non-contextual
-	// mappings of one signature, which no source type relation holds together (#501).
+	// more derived candidate is offered its guard first.
 	@Test
 	void implicitDisjuncts_whenGuardOnOverloads_derivedCandidateWins() throws Exception {
 		EObject special = createSpecialSourceElement("extra", 5, "tag");

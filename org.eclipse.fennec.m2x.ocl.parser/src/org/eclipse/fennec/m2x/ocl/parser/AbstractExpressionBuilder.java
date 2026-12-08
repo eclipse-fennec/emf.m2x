@@ -1783,9 +1783,7 @@ public class AbstractExpressionBuilder {
 			return named;
 		}
 		// §8.2.1.10 tells two operations of one name apart by their parameters, so the call
-		// decides which one it is. The first candidate of the right arity used to be taken and
-		// the arguments checked against it, which made every overload but the first unreachable
-		// and reported the call against a declaration it was never meant for (#506).
+		// decides which one it means before its arguments are checked (#506)
 		Candidate chosen = choose(exp, candidates);
 		for (int i = chosen.offset(); i < exp.getOwnedArguments().size(); i++) {
 			EClassifier argument = exp.getOwnedArguments().get(i).getType();

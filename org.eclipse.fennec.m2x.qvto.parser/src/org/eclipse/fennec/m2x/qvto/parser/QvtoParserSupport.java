@@ -673,10 +673,8 @@ public class QvtoParserSupport {
 				illFormedDisjuncts(mapping, problems);
 			}
 			// §8.2.1.10 constrains contextual operations by name and context, and §8.4.8.1 has
-			// more than one result of a resolution be erroneous: a module-level helper declared
-			// twice is a call with two equally good answers, of which the first silently won.
-			// Eclipse QVTo answers a non-contextual operation with the module's own context
-			// type (defineImperativeOperation) and reports the collision the same way (#501).
+			// more than one result of a resolution be erroneous. An entry operation is left to
+			// §8.2.1.11, which rules on more than one main (#501).
 			if (!(operation instanceof EntryOperation) && !signatures.add(signature(operation))) {
 				problems.add(problem("operation '" + operation.getName() + "' is defined twice "
 						+ (operation.getContext() != null

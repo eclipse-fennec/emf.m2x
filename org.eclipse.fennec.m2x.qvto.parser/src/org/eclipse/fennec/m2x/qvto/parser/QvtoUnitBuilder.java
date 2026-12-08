@@ -1002,9 +1002,7 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 	 * §8.4.8.1: a type name is resolved against "a type definition existing at the level of the
 	 * current module", and "if the resolution rule provides more than one result, the
 	 * specification is erroneous". Two type definitions of one name in one module are two
-	 * results, so they are reported here rather than quietly reconciled — a typedef used to
-	 * overwrite the one before it, and two intermediate classes of a name filled one shell
-	 * between them (#501).
+	 * results (#501).
 	 */
 	private void reportDuplicateTypeDeclarations(List<QvtOParser.ModuleElementContext> elements) {
 		Map<String, QvtOParser.ModuleElementContext> declared = new LinkedHashMap<>();

@@ -535,9 +535,8 @@ class QvtoE2eHelperQueryTest extends AbstractQvtoEngineTest {
 	@Test
 	@DisplayName("each call reaches the non-contextual overload it fits (#506)")
 	void overload_nonContextual_eachCallReachesItsOwn() throws Exception {
-		// §8.2.1.10 tells two operations apart by their parameters, so these are two operations.
-		// A call took the first definition of the name whose arity fitted and type-checked
-		// against that one, so pick(1) was reported as a String parameter given an Integer.
+		// §8.2.1.10 tells two operations apart by their parameters, so these are two operations
+		// and each call reaches the one it fits
 		QvtoExecutionResult result = execute("""
 				transformation test() {
 				    helper pick(x : String) : String { return 'str'; }
@@ -622,8 +621,8 @@ class QvtoE2eHelperQueryTest extends AbstractQvtoEngineTest {
 	}
 
 	@Test
-	@DisplayName("a call to an operation with one declaration is reported as before")
-	void aCallToASingleDeclaration_isReportedAsBefore() {
+	@DisplayName("a call that does not fit the single declaration is reported")
+	void aCallToASingleDeclaration_thatDoesNotFit_isReported() {
 		QvtoParseException rejected = assertThrows(QvtoParseException.class, () -> parse("""
 				transformation test() {
 				    helper pick(x : String) : String { return 'str'; }

@@ -108,10 +108,8 @@ class QvtoWellFormednessSpecConformanceTest extends AbstractQvtoEngineTest {
 	@Test
 	@DisplayName("two non-contextual operations of one signature are an error (#501)")
 	void twoNonContextualOperationsOfOneSignature_areAnError() {
-		// §8.2.1.10 constrains contextual operations by name and context; a module-level helper
-		// has no context, and the check keyed on having one, so the second declaration was taken
-		// and the first silently won every call. Eclipse QVTo answers this with the module's own
-		// context type (defineImperativeOperation) and reports the collision like any other.
+		// §8.2.1.10 constrains contextual operations by name and context; an operation with no
+		// context belongs to the module itself, which is one context more
 		assertRejected("""
 				transformation test(in s : SRC, out t : TGT) {
 				    helper greet() : String { return 'one'; }
@@ -138,10 +136,7 @@ class QvtoWellFormednessSpecConformanceTest extends AbstractQvtoEngineTest {
 	@DisplayName("a non-contextual overload is not a duplicate")
 	void aNonContextualOverload_isNotADuplicate() {
 		// §8.2.1.10 tells two operations apart by their parameters, so these are two operations
-		// and not one declared twice. Calling the second is a separate matter, and not one this
-		// change touches: a call is checked against the first definition of its name and arity,
-		// contextual or not, so pick(1) is reported as an argument of the wrong type. That is why
-		// this parses only.
+		// and not one declared twice
 		assertDoesNotThrow(() -> parse(HEADER + """
 				transformation test(in s : SRC, out t : TGT) {
 				    helper pick(x : String) : String { return x; }
@@ -152,7 +147,7 @@ class QvtoWellFormednessSpecConformanceTest extends AbstractQvtoEngineTest {
 	}
 
 	@Test
-	@DisplayName("a non-contextual overload of another arity is called as it was before")
+	@DisplayName("a non-contextual overload of another arity resolves and runs")
 	void aNonContextualOverloadOfAnotherArity_stillResolves() throws Exception {
 		QvtoExecutionResult result = run("""
 				transformation test(in s : SRC, out t : TGT) {
@@ -193,7 +188,7 @@ class QvtoWellFormednessSpecConformanceTest extends AbstractQvtoEngineTest {
 	void aTypedefDeclaredTwice_isAnError() {
 		// §8.4.8.1: a type name is resolved against "a type definition existing at the level of
 		// the current module", and "if the resolution rule provides more than one result, the
-		// specification is erroneous". The second declaration simply overwrote the first.
+		// specification is erroneous"
 		assertRejected("""
 				transformation test(in s : SRC, out t : TGT) {
 				    typedef N = String;
@@ -229,10 +224,10 @@ class QvtoWellFormednessSpecConformanceTest extends AbstractQvtoEngineTest {
 	}
 
 	@Test
-	@DisplayName("an intermediate class declared twice is an error, not a merge (#501)")
+	@DisplayName("an intermediate class declared twice is an error (#501)")
 	void anIntermediateClassDeclaredTwice_isAnError() {
-		// the two declarations filled one shell, so 'Tmp' quietly had both features. Eclipse QVTo
-		// reports this one as DuplicateClassifier.
+		// two intermediate classes of one name, which §8.4.8.1 makes two results of one
+		// resolution
 		assertRejected("""
 				transformation test(in s : SRC, out t : TGT) {
 				    intermediate class Tmp { a : String; }
