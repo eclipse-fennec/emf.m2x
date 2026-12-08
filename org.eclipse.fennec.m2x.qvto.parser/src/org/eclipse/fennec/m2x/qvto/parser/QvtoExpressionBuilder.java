@@ -96,6 +96,7 @@ import org.eclipse.fennec.m2x.model.ocl.Variable;
 import org.eclipse.fennec.m2x.model.ocl.VariableExp;
 import org.eclipse.fennec.m2x.model.qvtoperational.MappingCallExp;
 import org.eclipse.fennec.m2x.model.qvtoperational.MappingOperation;
+import org.eclipse.fennec.m2x.model.qvtoperational.ModelType;
 import org.eclipse.fennec.m2x.model.qvtoperational.Module;
 import org.eclipse.fennec.m2x.model.qvtoperational.ObjectExp;
 import org.eclipse.fennec.m2x.model.qvtoperational.OperationalTransformation;
@@ -135,6 +136,7 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 	private final Map<String, EClassifier> localTypes;
 	/** The metamodel of each modeltype, by the name it declared: the qualifier of its types. */
 	private final Map<String, List<EPackage>> modelTypes;
+	private final Map<String, ModelType> declaredModelTypes;
 	private final List<Resource.Diagnostic> diagnostics;
 	/** Warnings of this parse, reported when the transformation runs (#430). */
 	private final List<Resource.Diagnostic> warnings;
@@ -396,6 +398,7 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 		this.declaredPackages = scope.declaredPackages();
 		this.localTypes = scope.localTypes();
 		this.modelTypes = scope.modelTypes();
+		this.declaredModelTypes = scope.declaredModelTypes();
 		this.diagnostics = scope.diagnostics();
 		this.warnings = scope.warnings();
 		this.unknownProperties = scope.unknownProperties();
@@ -2232,7 +2235,21 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 		if (local != null) {
 			return local;
 		}
+		// §8.2.1.6: "A model type is defined as a subclass of Class", and §8.1.21 declares a
+		// variable with one — `var qvtSpec : QVT;`. The name of a model type is therefore a type
+		// name, not only a qualifier of its metamodel's types.
+		ModelType modelType = declaredModelTypes.get(name);
 		EClassifier fromRegistry = findInDeclaredPackages(name);
+		if (modelType != null) {
+			if (fromRegistry != null) {
+				// §8.4.8.1: "If the resolution rule provides more than one result, the
+				// specification is erroneous"
+				diagnostics.add(positions.at("'" + name + "' is a model type and a type of a"
+						+ " declared metamodel (" + qualified(fromRegistry) + "); rename the"
+						+ " model type (§8.4.8.1)"));
+			}
+			return modelType;
+		}
 		if (fromRegistry != null) {
 			return fromRegistry;
 		}

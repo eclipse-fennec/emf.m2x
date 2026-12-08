@@ -22,6 +22,7 @@ import java.util.Set;
 import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.resource.Resource;
+import org.eclipse.fennec.m2x.model.qvtoperational.ModelType;
 import org.eclipse.fennec.m2x.model.qvtoperational.Module;
 import org.eclipse.fennec.m2x.ocl.parser.AbstractExpressionBuilder;
 
@@ -64,6 +65,7 @@ record QvtoScope(
 		List<QvtoExpressionBuilder.UnresolvedType> unresolvedTypes,
 		Set<EPackage> declaredPackages,
 		Map<String, List<EPackage>> modelTypes,
+		Map<String, ModelType> declaredModelTypes,
 		List<AbstractExpressionBuilder.Definition> definitions,
 		Map<String, List<EClassifier>> mappingResults) {
 
@@ -76,6 +78,7 @@ record QvtoScope(
 		Objects.requireNonNull(unresolvedTypes, "unresolvedTypes must not be null");
 		Objects.requireNonNull(declaredPackages, "declaredPackages must not be null");
 		Objects.requireNonNull(modelTypes, "modelTypes must not be null");
+		Objects.requireNonNull(declaredModelTypes, "declaredModelTypes must not be null");
 		Objects.requireNonNull(definitions, "definitions must not be null");
 		Objects.requireNonNull(mappingResults, "mappingResults must not be null");
 	}
