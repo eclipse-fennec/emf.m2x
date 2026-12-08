@@ -310,6 +310,7 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 					topLevelElements.add(elemCtx.moduleElement());
 				}
 			}
+			reportDuplicateTypeDeclarations(topLevelElements);
 			preCreateIntermediateClassShells(topLevelElements, transformation);
 			// §8.4.7: a typedef is a unit_element as much as a transformation is, so where it
 			// stands is not what decides — the same pre-pass the braced form has run since #185
@@ -402,6 +403,7 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 		// invisible inside the braces, in either order (#499)
 		List<QvtOParser.ModuleElementContext> declarations = new ArrayList<>(ctx.moduleElement());
 		declarations.addAll(unitLevelElementsBeside(ctx));
+		reportDuplicateTypeDeclarations(declarations);
 		preCreateIntermediateClassShells(declarations, transformation);
 		preRegisterTypedefs(declarations);
 		collectOperationSignatures(declarations);
@@ -436,6 +438,7 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 		// §8.2.1.3: Pre-pass — create IC shells so forward-references resolve. §8.4.7 gives a
 		// library the same <module_element>* a transformation has, so a typedef is freed of its
 		// position here as it is there
+		reportDuplicateTypeDeclarations(ctx.moduleElement());
 		preCreateIntermediateClassShells(ctx.moduleElement(), library);
 		preRegisterTypedefs(ctx.moduleElement());
 		collectOperationSignatures(ctx.moduleElement());
@@ -993,6 +996,51 @@ class QvtoUnitBuilder extends QvtOBaseVisitor<Object> {
 			}
 		}
 		return elements;
+	}
+
+	/**
+	 * §8.4.8.1: a type name is resolved against "a type definition existing at the level of the
+	 * current module", and "if the resolution rule provides more than one result, the
+	 * specification is erroneous". Two type definitions of one name in one module are two
+	 * results, so they are reported here rather than quietly reconciled — a typedef used to
+	 * overwrite the one before it, and two intermediate classes of a name filled one shell
+	 * between them (#501).
+	 */
+	private void reportDuplicateTypeDeclarations(List<QvtOParser.ModuleElementContext> elements) {
+		Map<String, QvtOParser.ModuleElementContext> declared = new LinkedHashMap<>();
+		for (QvtOParser.ModuleElementContext element : elements) {
+			String name = declaredTypeName(element);
+			if (name == null) {
+				continue;
+			}
+			QvtOParser.ModuleElementContext first = declared.putIfAbsent(name, element);
+			if (first != null) {
+				diagnostics.add(new ParseDiagnostic("'" + name + "' is declared twice at the level"
+						+ " of this module, first at line " + first.getStart().getLine()
+						+ ": a type name that resolves to more than one definition is erroneous"
+						+ " (§8.4.8.1)",
+						element.getStart().getLine(), element.getStart().getCharPositionInLine()));
+			}
+		}
+	}
+
+	/** The type name a module element declares, or {@code null} if it declares none. */
+	private static String declaredTypeName(QvtOParser.ModuleElementContext element) {
+		QvtOParser.QvtoIdentifierContext identifier = null;
+		if (element.intermediateClassDef() != null) {
+			identifier = element.intermediateClassDef().qvtoIdentifier();
+		} else if (element.exceptionDef() != null) {
+			identifier = element.exceptionDef().qvtoIdentifier();
+		} else if (element.datatypeDef() != null) {
+			identifier = element.datatypeDef().qvtoIdentifier();
+		} else if (element.primitiveDef() != null) {
+			identifier = element.primitiveDef().qvtoIdentifier();
+		} else if (element.enumDef() != null) {
+			identifier = element.enumDef().qvtoIdentifier();
+		} else if (element.typedefDecl() != null) {
+			identifier = element.typedefDecl().qvtoIdentifier();
+		}
+		return identifier == null ? null : QvtoExpressionBuilder.qvtoIdentifierText(identifier);
 	}
 
 	/**

@@ -672,9 +672,17 @@ public class QvtoParserSupport {
 			if (operation instanceof MappingOperation mapping) {
 				illFormedDisjuncts(mapping, problems);
 			}
-			if (operation.getContext() != null && !signatures.add(signature(operation))) {
-				problems.add(problem("operation '" + operation.getName() + "' is defined twice for "
-						+ typeName(operation.getContext().getEType()) + " with the same parameters (§8.2.1.10)"));
+			// §8.2.1.10 constrains contextual operations by name and context, and §8.4.8.1 has
+			// more than one result of a resolution be erroneous: a module-level helper declared
+			// twice is a call with two equally good answers, of which the first silently won.
+			// Eclipse QVTo answers a non-contextual operation with the module's own context
+			// type (defineImperativeOperation) and reports the collision the same way (#501).
+			if (!(operation instanceof EntryOperation) && !signatures.add(signature(operation))) {
+				problems.add(problem("operation '" + operation.getName() + "' is defined twice "
+						+ (operation.getContext() != null
+								? "for " + typeName(operation.getContext().getEType())
+								: "in the module")
+						+ " with the same parameters (§8.2.1.10)"));
 			}
 		}
 		return problems;
@@ -715,10 +723,16 @@ public class QvtoParserSupport {
 				&& !(body.getInitSection().isEmpty() && body.getContent().isEmpty() && body.getEndSection().isEmpty());
 	}
 
-	/** Name, context type and parameter types — what tells two contextual operations apart. */
+	/**
+	 * Name, context type and parameter types — what tells two operations of one module apart.
+	 * An operation with no context belongs to the module itself, which is one context more
+	 * (§8.2.1.10, #501).
+	 */
 	private static String signature(ImperativeOperation operation) {
 		StringBuilder signature = new StringBuilder(operation.eClass().getName()).append(' ')
-				.append(operation.getName()).append('@').append(typeName(operation.getContext().getEType()));
+				.append(operation.getName()).append('@')
+				.append(operation.getContext() != null
+						? typeName(operation.getContext().getEType()) : "<module>");
 		for (Object param : operation.getEParameters()) {
 			if (param instanceof VarParameter vp && !operation.getResult().contains(vp)) {
 				signature.append(',').append(typeName(vp.getEType()));
