@@ -238,6 +238,30 @@ An nsURI that resolves in no registry is an error: `parse` fails with `QvtoParse
 
 The standard library types of QVT v1.3 §8.3.1 — `Exception`, `StringException`, `AssertionFailed` and the `Void` synonym — are part of the language and need no metamodel: they resolve without a registry entry, and a metamodel classifier of the same name takes precedence over them.
 
+#### Qualifying a type name (#442)
+
+An unqualified type name is looked for in every metamodel the unit declared, and a name two of
+them share is an error that asks for a qualifier (§8.4.8.1). Both of these are one:
+
+```qvto
+modeltype UML uses 'http://www.eclipse.org/uml2/5.0.0/UML';
+...
+var c : UML::Class;      -- the model type: its whole metamodel, nested packages included
+var d : uml::Class;      -- the package, by its name or its nsURI
+```
+
+The model type is the qualifier to reach for. It is the name the script itself declares, and it is
+the only one that tells two metamodels apart when their root packages share a name — two versions
+of one metamodel, `in old : V1, out new : V2`, where `V1::Item` and `V2::Item` are different
+classes and the package name says neither. A model type that `uses` several packages qualifies the
+types of all of them.
+
+A package name resolves first among the packages the unit declared and only then in the registry,
+so what the script says decides before what the JVM happens to hold. If a model type and a package
+the unit declared carry the same name and disagree about the type, that is reported rather than
+decided — rename the model type.
+
+
 ### 3.4 OSGi Setup
 
 `DefaultQvtoEngine` publishes `QvtoEngine` as a **PROTOTYPE**-scoped service. Every `@Reference` injection gets its own engine with its own caches, so one consumer's warm-up and another's memory footprint stay separate.
