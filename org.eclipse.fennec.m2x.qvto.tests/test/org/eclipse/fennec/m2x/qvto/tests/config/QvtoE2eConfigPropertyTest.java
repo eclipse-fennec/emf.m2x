@@ -14,12 +14,14 @@
  */
 package org.eclipse.fennec.m2x.qvto.tests.config;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.fennec.m2x.qvto.api.QvtoExecutionContext;
 import org.eclipse.fennec.m2x.qvto.api.QvtoExecutionResult;
 import org.eclipse.fennec.m2x.qvto.api.QvtoModelExtent;
@@ -363,11 +365,101 @@ class QvtoE2eConfigPropertyTest extends AbstractQvtoEngineTest {
 		assertLogged(result, "undefined=true");
 	}
 
+	// ==== #443: a configuration property left without any value is reported ====
+
+	@Test
+	@DisplayName("a configuration property with no value and no initial value is reported (#443)")
+	void configProperty_withNoValueAtAll_isReported() throws Exception {
+		// the run is still a success: the property is undefined, which a transformation may well
+		// handle, but nothing said so before — an empty output and an empty diagnostics list
+		QvtoExecutionContext ctx = QvtoExecutionContext.of(List.of(emptyExtent()), Map.of());
+		QvtoExecutionResult result = execute("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property wanted : String;
+				    main() { log('ran'); }
+				}
+				""", ctx);
+		assertSuccess(result);
+		assertWarned(result, "configuration property 'wanted' has no value");
+	}
+
+	@Test
+	@DisplayName("a configuration property with an initial value is not reported")
+	void configProperty_withInitialValue_isNotReported() throws Exception {
+		QvtoExecutionContext ctx = QvtoExecutionContext.of(List.of(emptyExtent()), Map.of());
+		QvtoExecutionResult result = execute("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property wanted : String = 'A';
+				    main() { log('ran'); }
+				}
+				""", ctx);
+		assertSuccess(result);
+		assertNotWarned(result, "has no value");
+	}
+
+	@Test
+	@DisplayName("a configuration property whose value is supplied is not reported")
+	void configProperty_supplied_isNotReported() throws Exception {
+		QvtoExecutionContext ctx = QvtoExecutionContext.of(
+				List.of(emptyExtent()), Map.of("wanted", "B"));
+		QvtoExecutionResult result = execute("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property wanted : String;
+				    main() { log('ran'); }
+				}
+				""", ctx);
+		assertSuccess(result);
+		assertNotWarned(result, "has no value");
+	}
+
+	@Test
+	@DisplayName("each property without a value is reported once, however often it is read")
+	void configProperty_withNoValueAtAll_isReportedOncePerProperty() throws Exception {
+		QvtoExecutionContext ctx = QvtoExecutionContext.of(List.of(emptyExtent()), Map.of());
+		QvtoExecutionResult result = execute("""
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(out t : TGT) {
+				    configuration property first : String;
+				    configuration property second : String;
+				    main() {
+				        log('a=' + first.oclIsUndefined().toString());
+				        log('b=' + first.oclIsUndefined().toString());
+				        log('c=' + second.oclIsUndefined().toString());
+				    }
+				}
+				""", ctx);
+		assertSuccess(result);
+		assertEquals(1, warningsMatching(result, "configuration property 'first' has no value"));
+		assertEquals(1, warningsMatching(result, "configuration property 'second' has no value"));
+	}
+
 	// ---- Helpers ----
 
 	private static void assertSuccess(QvtoExecutionResult result) {
 		assertNotNull(result);
 		assertTrue(result.isSuccess(), () -> "Diagnostics: " + result.diagnostics());
+	}
+
+	private static void assertWarned(QvtoExecutionResult result, String expected) {
+		assertEquals(1, warningsMatching(result, expected),
+				() -> "Expected one warning containing '" + expected
+						+ "' but diagnostics were: " + result.diagnostics());
+	}
+
+	private static void assertNotWarned(QvtoExecutionResult result, String unexpected) {
+		assertEquals(0, warningsMatching(result, unexpected),
+				() -> "Expected no warning containing '" + unexpected
+						+ "' but diagnostics were: " + result.diagnostics());
+	}
+
+	private static long warningsMatching(QvtoExecutionResult result, String text) {
+		return result.diagnostics().stream()
+				.filter(d -> d.getSeverity() == Diagnostic.WARNING)
+				.filter(d -> d.getMessage().contains(text))
+				.count();
 	}
 
 	private static void assertLogged(QvtoExecutionResult result, String expected) {

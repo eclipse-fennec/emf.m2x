@@ -627,6 +627,11 @@ fallback and the caller keeps the last word. The initial value is an expression,
 literal, and it is evaluated once when the transformation starts, beside the initialisers of the
 module properties.
 
+A configuration property that the context does not supply and that declares no initial value is
+undefined, and every comparison against it is false. That is reported once per run, as a warning
+naming the property — the run still succeeds, since a transformation may be written to handle an
+undefined property, but it no longer happens in silence.
+
 ### 6.3 With Named Parameter Bindings
 
 For explicit parameter-to-extent mapping:
