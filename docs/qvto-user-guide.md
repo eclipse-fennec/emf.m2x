@@ -826,6 +826,22 @@ be assigned to a Kind" names neither (#451).
 An element or a collection is a valid condition (§8.4.5(2)). A helper or query call is checked
 against its declaration wherever it stands; parameters with a default may be left out.
 
+Two operations of one name that differ in their parameters are two operations (§8.2.1.10), and a
+call reaches the one its arguments fit — the most derived where several do (§8.1.14.3). A call
+that fits none is reported against the nearest of them:
+
+```
+helper pick(x : String) : String { return 'str'; }
+helper pick(x : Integer) : String { return 'int'; }
+
+pick('s')      -- 'str'
+pick(1)        -- 'int'
+pick(true)     -- Argument 1 of pick is a Boolean, but the parameter 'x' is a String
+```
+
+Two declarations of one name with the *same* parameter types are not an overload but a name
+declared twice, and are reported as such.
+
 A disjunct candidate needs the disjunction's number of parameters and a result type that is the
 same or derived (§8.1.14.1). An operation that overrides one of an `extends`-imported module —
 same name, context and arity — needs parameter types that comply with the overridden one's

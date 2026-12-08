@@ -16,13 +16,16 @@ package org.eclipse.fennec.m2x.qvto.tests.helper;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.fennec.m2x.qvto.api.BasicQvtoModelExtent;
 import org.eclipse.fennec.m2x.qvto.api.QvtoExecutionResult;
 import org.eclipse.fennec.m2x.qvto.api.QvtoModelExtent;
+import org.eclipse.fennec.m2x.qvto.api.QvtoParseException;
 import org.eclipse.fennec.m2x.qvto.tests.AbstractQvtoEngineTest;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -525,6 +528,146 @@ class QvtoE2eHelperQueryTest extends AbstractQvtoEngineTest {
 				""");
 		assertSuccess(result);
 		assertLogged(result, "49");
+	}
+
+	// ==== #506: a call reaches the overload whose parameters it fits ====
+
+	@Test
+	@DisplayName("each call reaches the non-contextual overload it fits (#506)")
+	void overload_nonContextual_eachCallReachesItsOwn() throws Exception {
+		// §8.2.1.10 tells two operations apart by their parameters, so these are two operations.
+		// A call took the first definition of the name whose arity fitted and type-checked
+		// against that one, so pick(1) was reported as a String parameter given an Integer.
+		QvtoExecutionResult result = execute("""
+				transformation test() {
+				    helper pick(x : String) : String { return 'str'; }
+				    helper pick(x : Integer) : String { return 'int'; }
+				    main() { log('both=' + pick('s') + pick(1)); }
+				}
+				""");
+		assertSuccess(result);
+		assertLogged(result, "both=strint");
+	}
+
+	@Test
+	@DisplayName("each call reaches the contextual overload it fits")
+	void overload_contextual_eachCallReachesItsOwn() throws Exception {
+		EObject src = createSourceElement("elem1", 5);
+		QvtoExecutionResult result = executeWithExtents("""
+				modeltype SRC uses 'http://test/source/1.0';
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(in s : SRC, out t : TGT) {
+				    query SourceElement::q(x : String) : String { return 'str'; }
+				    query SourceElement::q(x : Integer) : String { return 'int'; }
+				    main() {
+				        var e := s.rootObjects()->first().oclAsType(SourceElement);
+				        log('both=' + e.q('s') + e.q(1));
+				    }
+				}
+				""", new BasicQvtoModelExtent(src), emptyExtent());
+		assertSuccess(result);
+		assertLogged(result, "both=strint");
+	}
+
+	@Test
+	@DisplayName("the overload declared second is reached when it is the only one that fits")
+	void overload_onlyTheSecondFits_isReached() throws Exception {
+		QvtoExecutionResult result = execute("""
+				transformation test() {
+				    helper pick(x : String) : String { return 'str'; }
+				    helper pick(x : Integer) : String { return 'int'; }
+				    main() { log('second=' + pick(1)); }
+				}
+				""");
+		assertSuccess(result);
+		assertLogged(result, "second=int");
+	}
+
+	@Test
+	@DisplayName("the more derived overload wins where both fit (§8.1.14.3)")
+	void overload_theMoreDerivedOne_wins() throws Exception {
+		// §8.1.14.3 orders candidates by how derived their types are; SpecialSourceElement
+		// extends SourceElement, so a special element reaches the second
+		EObject special = createSpecialSourceElement("extra", 2, "tag");
+		QvtoExecutionResult result = executeWithExtents("""
+				modeltype SRC uses 'http://test/source/1.0';
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(in s : SRC, out t : TGT) {
+				    helper describe(e : SourceElement) : String { return 'base'; }
+				    helper describe(e : SpecialSourceElement) : String { return 'special'; }
+				    main() {
+				        var e := s.rootObjects()->first().oclAsType(SpecialSourceElement);
+				        log('picked=' + describe(e));
+				    }
+				}
+				""", new BasicQvtoModelExtent(special), emptyExtent());
+		assertSuccess(result);
+		assertLogged(result, "picked=special");
+	}
+
+	@Test
+	@DisplayName("a call that fits no overload is still reported")
+	void overload_aCallFittingNone_isReported() {
+		QvtoParseException rejected = assertThrows(QvtoParseException.class, () -> parse("""
+				transformation test() {
+				    helper pick(x : String) : String { return 'str'; }
+				    helper pick(x : Integer) : String { return 'int'; }
+				    main() { log(pick(true)); }
+				}
+				"""));
+		// neither fits, so the first declared is the nearest miss and is what is named
+		assertTrue(rejected.getMessage().contains(
+				"Argument 1 of pick is a Boolean, but the parameter 'x' is a String"),
+				rejected.getMessage());
+	}
+
+	@Test
+	@DisplayName("a call to an operation with one declaration is reported as before")
+	void aCallToASingleDeclaration_isReportedAsBefore() {
+		QvtoParseException rejected = assertThrows(QvtoParseException.class, () -> parse("""
+				transformation test() {
+				    helper pick(x : String) : String { return 'str'; }
+				    main() { log(pick(1)); }
+				}
+				"""));
+		assertTrue(rejected.getMessage().contains(
+				"Argument 1 of pick is a Integer, but the parameter 'x' is a String"),
+				rejected.getMessage());
+	}
+
+	@Test
+	@DisplayName("overloads of different arity keep resolving")
+	void overload_ofDifferentArity_stillResolves() throws Exception {
+		QvtoExecutionResult result = execute("""
+				transformation test() {
+				    helper pick() : String { return 'none'; }
+				    helper pick(x : String) : String { return 'one'; }
+				    main() { log('both=' + pick() + pick('s')); }
+				}
+				""");
+		assertSuccess(result);
+		assertLogged(result, "both=noneone");
+	}
+
+	@Test
+	@DisplayName("the collect shorthand reaches the overload its arguments fit")
+	void overload_throughTheCollectShorthand_isReached() throws Exception {
+		// §8.2.2.7: list->q(args) is list->xcollect(i | i.q(args)), so the element's call
+		// chooses among the overloads the same way a direct one does
+		EObject src = createSourceElement("elem1", 5);
+		QvtoExecutionResult result = executeWithExtents("""
+				modeltype SRC uses 'http://test/source/1.0';
+				modeltype TGT uses 'http://test/target/1.0';
+				transformation test(in s : SRC, out t : TGT) {
+				    query SourceElement::q(x : String) : String { return 'str'; }
+				    query SourceElement::q(x : Integer) : String { return 'int'; }
+				    main() {
+				        log('collected=' + s.rootObjects()->q(1)->first());
+				    }
+				}
+				""", new BasicQvtoModelExtent(src), emptyExtent());
+		assertSuccess(result);
+		assertLogged(result, "collected=int");
 	}
 
 	// ---- Helpers ----

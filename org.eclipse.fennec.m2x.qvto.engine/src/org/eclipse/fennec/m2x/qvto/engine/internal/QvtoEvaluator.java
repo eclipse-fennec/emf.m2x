@@ -509,26 +509,8 @@ public class QvtoEvaluator {
 			// a literal, or the name of one: a configuration commonly carries names
 			return value instanceof Enumerator || value instanceof String;
 		}
-		Class<?> expected = declared.getInstanceClass();
-		if (expected == null) {
-			return true;
-		}
-		expected = BOXED.getOrDefault(expected, expected);
-		if (expected == Double.class || expected == Float.class) {
-			// §8.3.1: Integer conforms to Real, so a whole number stands for one
-			return value instanceof Number;
-		}
-		if (expected == Integer.class) {
-			return value instanceof Integer || value instanceof Long || value instanceof Short
-					|| value instanceof Byte || value instanceof java.math.BigInteger;
-		}
-		return expected.isInstance(value);
+		return QvtoOperationResolver.conforms(declared, value);
 	}
-
-	private static final Map<Class<?>, Class<?>> BOXED = Map.of(
-			boolean.class, Boolean.class, byte.class, Byte.class, char.class, Character.class,
-			short.class, Short.class, int.class, Integer.class, long.class, Long.class,
-			float.class, Float.class, double.class, Double.class);
 
 	/**
 	 * Evaluates a QVT-O expression using 3-level dispatch.
@@ -1886,7 +1868,8 @@ public class QvtoEvaluator {
 			if (applicable.isEmpty() || element == null) {
 				continue;
 			}
-			ImperativeOperation op = applicable.get(0);
+			// among the overloads the element's type offers, the one the arguments fit (#506)
+			ImperativeOperation op = QvtoOperationResolver.chooseOverload(applicable, args);
 			Object result = op instanceof MappingOperation
 					? callMappingByName(name, element, args.clone(), false)
 					: callOperation(op, element, args.clone());
