@@ -591,6 +591,17 @@ builder where each node they built begins (`recordNode`, from their `visit`), an
 arguments stays at the call. The
 evaluator keeps its run-time checks: they are what a value of unknown type meets.
 
+**Overloads.** A classifier may declare several operations of one name (§7.5.4), and generated
+metamodels do — Ecore's own `EClass::getEStructuralFeature(EInt)` and `(EString)`. Among the
+operations of the name and arity of a call, the one whose parameters the argument types conform
+to is the one meant, the most specific where several do (`AbstractExpressionBuilder.chooseOverload`,
+#460). A single candidate is taken as it stands, so that an argument that does not fit is reported
+against the operation the call names; an argument of unknown type decides nothing, and the first
+declaration is kept. Where the source's type is known only at evaluation, the evaluator picks the
+same way from the argument values (`OclEvaluator.findOperation`), and hands them to `eInvoke` as
+the instance class of each parameter. A Complete OCL `context Type::op(x : String)` binds its
+`pre`, `post` and `body` to the operation with the parameters it declares.
+
 **Declared and inferred.** A variable keeps the type it was declared with; a `let` without one is
 used with its initial value's type, but its `Variable.type` stays empty, so `specStrict` still
 reports the missing declaration (#326).
