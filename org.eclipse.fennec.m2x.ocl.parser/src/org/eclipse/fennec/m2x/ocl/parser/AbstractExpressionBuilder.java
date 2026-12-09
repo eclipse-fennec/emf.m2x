@@ -1690,31 +1690,120 @@ public class AbstractExpressionBuilder {
 		EClassifier sourceType = getSourceClassifier(exp.getOwnedSource());
 		if (sourceType instanceof EClass eClass) {
 			int argCount = exp.getOwnedArguments().size();
-			EOperation bestMatch = null;
+			List<EOperation> named = new ArrayList<>();
+			List<EOperation> candidates = new ArrayList<>();
 			for (EOperation op : eClass.getEAllOperations()) {
 				if (opName.equals(op.getName())) {
+					named.add(op);
 					if (op.getEParameters().size() == argCount) {
-						bestMatch = op;
-						break;
-					}
-					if (bestMatch == null) {
-						bestMatch = op;
+						candidates.add(op);
 					}
 				}
 			}
-			if (bestMatch != null && bestMatch.getEParameters().size() != argCount) {
+			if (!named.isEmpty() && candidates.isEmpty()) {
 				// §8.3.7 OperationCallExp [2]: "exactly as many arguments as the referred operation
 				// has parameters". The class has operations of this name, none of this arity —
 				// calling the first one anyway dropped or invented arguments silently (#314)
 				addError("Operation " + eClass.getName() + "::" + opName + " expects "
-						+ bestMatch.getEParameters().size() + " argument(s), got " + argCount);
+						+ named.get(0).getEParameters().size() + " argument(s), got " + argCount);
 				return;
 			}
-			if (bestMatch != null) {
-				exp.setReferredOperation(bestMatch);
+			if (!candidates.isEmpty()) {
+				EOperation chosen = chooseOverload(candidates, exp.getOwnedArguments());
+				if (chosen == null) {
+					// Of several operations of this name, none takes these arguments. Naming one
+					// of them would report the call against a signature it never meant (#460)
+					addTypeFinding(noOverloadMessage(eClass, opName, exp.getOwnedArguments(),
+							candidates), exp);
+					exp.setType(typeOf(candidates.get(0)));
+					return;
+				}
+				exp.setReferredOperation(chosen);
 			}
 		}
 		typeOperationCall(exp);
+	}
+
+	/**
+	 * The operation a call means among those of its name and arity (#460).
+	 *
+	 * <p>OCL v2.4 §7.5.4 and §8.3.7 [1]: the arguments conform to the parameters, and a
+	 * classifier may declare several operations of a name — Ecore's
+	 * {@code EClass::getEStructuralFeature(Integer)} and {@code (String)} are one pair of many
+	 * in a generated metamodel. The one whose parameters the arguments conform to is the one
+	 * meant; where several do, the most specific of them.
+	 *
+	 * <p>A single candidate is taken as it stands, so that an argument that does not fit is
+	 * reported against the operation the call names. An argument whose type the parser does not
+	 * know decides nothing, and the first declaration is kept.
+	 *
+	 * @param candidates the operations of the name and arity of the call, in declaration order
+	 * @param arguments the arguments of the call
+	 * @return the operation, or {@code null} where several exist and none takes these arguments
+	 */
+	private EOperation chooseOverload(List<EOperation> candidates, List<OclExpression> arguments) {
+		if (candidates.size() == 1) {
+			return candidates.get(0);
+		}
+		for (OclExpression argument : arguments) {
+			if (argument.getType() == null) {
+				return candidates.get(0);
+			}
+		}
+		EOperation best = null;
+		for (EOperation candidate : candidates) {
+			if (!argumentsConformTo(candidate, arguments)) {
+				continue;
+			}
+			if (best == null || (isMoreSpecific(candidate, best) && !isMoreSpecific(best, candidate))) {
+				best = candidate;
+			}
+		}
+		return best;
+	}
+
+	private boolean argumentsConformTo(EOperation operation, List<OclExpression> arguments) {
+		for (int i = 0; i < arguments.size(); i++) {
+			if (!OclTypeRules.conformsTo(arguments.get(i).getType(),
+					typeOf(operation.getEParameters().get(i)))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Whether every parameter of the one operation conforms to the parameter of the other. */
+	private boolean isMoreSpecific(EOperation candidate, EOperation other) {
+		for (int i = 0; i < candidate.getEParameters().size(); i++) {
+			if (!OclTypeRules.conformsTo(typeOf(candidate.getEParameters().get(i)),
+					typeOf(other.getEParameters().get(i)))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Names the call and every operation it could have meant (#460). */
+	private String noOverloadMessage(EClass eClass, String opName, List<OclExpression> arguments,
+			List<EOperation> candidates) {
+		StringBuilder message = new StringBuilder("No operation ").append(opName).append('(');
+		for (int i = 0; i < arguments.size(); i++) {
+			message.append(i > 0 ? ", " : "").append(OclTypeRules.nameOf(arguments.get(i).getType()));
+		}
+		message.append(") on ").append(eClass.getName()).append("; candidates: ");
+		for (int i = 0; i < candidates.size(); i++) {
+			message.append(i > 0 ? ", " : "").append(signatureOf(candidates.get(i)));
+		}
+		return message.toString();
+	}
+
+	private String signatureOf(EOperation operation) {
+		StringBuilder signature = new StringBuilder(operation.getName()).append('(');
+		for (int i = 0; i < operation.getEParameters().size(); i++) {
+			signature.append(i > 0 ? ", " : "")
+					.append(OclTypeRules.nameOf(typeOf(operation.getEParameters().get(i))));
+		}
+		return signature.append(')').toString();
 	}
 
 	/**

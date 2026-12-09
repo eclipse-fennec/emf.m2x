@@ -863,7 +863,8 @@ What each key means at run time:
 
 A number leaves OCL as the feature's or operation's instance class: an `EInt` derivation returns
 an `int`, an `EFloat` one a `float`, an `EBigDecimal` one a `BigDecimal` (`OclValues.toEcore`,
-§13).
+§13). The arguments of a model operation go the same way, into the instance class of the
+parameter, which is what a generated `eInvoke` casts to (#460).
 
 ### 9.4 Operations of Dynamic Models
 
@@ -1680,6 +1681,13 @@ its iterator variable, which is then implicit: `Sequence{1,2,3}->iterate(acc : I
   `23 * false` and `1.mod(2.5)` are parse errors (§14.6). Where an argument's type is only known
   at evaluation, the same call is `invalid` with an ERROR. A model operation called with an arity
   none of its overloads has, or with an argument that does not conform, is a parse error.
+- A model operation the metamodel overloads is chosen by its name **and** the types of the
+  arguments (#460): `c.getEStructuralFeature('name')` takes Ecore's `(EString)` overload and
+  `c.getEStructuralFeature(0)` its `(EInt)` one. Where several overloads fit, the most specific
+  of them (an `Integer` argument fits a `Real` parameter too, §11.5.1); where none fits, the
+  parse error names the call and the candidates: `No operation pick(Boolean) on Picker;
+  candidates: pick(Integer), pick(Real)`. An argument whose type is known only at evaluation
+  decides nothing, and the first declaration is kept.
 - An unknown property is `invalid` with the ERROR `Unknown property 'x' on Person`; it used to
   throw out of `evaluate()` (#327).
 - `5.oclAsType(Real)` is `5.0`. `5.oclIsKindOf(UnlimitedNatural)` is `false`

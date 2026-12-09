@@ -41,6 +41,7 @@ import org.eclipse.fennec.m2x.model.ocl.OclExpression;
 import org.eclipse.fennec.m2x.model.ocl.OclFactory;
 import org.eclipse.fennec.m2x.model.ocl.OperationCallExp;
 import org.eclipse.fennec.m2x.ocl.api.ParseDiagnostic;
+import org.eclipse.fennec.m2x.ocl.parser.typing.OclTypeRules;
 
 /**
  * Visitor that transforms a Complete OCL document parse tree into a list of
@@ -478,8 +479,9 @@ class OclDocumentBuilder extends OclBaseVisitor<Object> {
 		}
 
 		opName = OclAstBuilder.identifierText(ctx.identifier());
-		int paramCount = ctx.parameterList() != null ? ctx.parameterList().parameter().size() : 0;
-		EOperation operation = resolveOperation(classifier, opName, paramCount);
+		List<EClassifier> parameterTypes = declaredParameterTypes(classifier, ctx.parameterList());
+		int paramCount = parameterTypes.size();
+		EOperation operation = resolveOperation(classifier, opName, parameterTypes);
 		if (operation == null && !definedProperties.contains(opName)) {
 			// §12.7/§12.10: pre, post and body belong to an existing operation of that signature;
 			// an unknown name or arity used to be skipped on load, silently (#324)
@@ -790,6 +792,66 @@ class OclDocumentBuilder extends OclBaseVisitor<Object> {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * The operation a {@code context Type::op(...)} declaration names: the one whose parameters
+	 * are the ones declared, where the classifier has several of that name (§12.7, §12.10 —
+	 * pre, post and body belong to an operation of that signature, #460). The first of the
+	 * declared arity where none has them, so that the declaration is still bound.
+	 *
+	 * @param classifier the classifier of the declaration
+	 * @param opName the operation name
+	 * @param parameterTypes the declared parameter types, {@code null} where one does not resolve
+	 * @return the operation, or {@code null} where the classifier has none of that name and arity
+	 */
+	private EOperation resolveOperation(EClassifier classifier, String opName,
+			List<EClassifier> parameterTypes) {
+		if (!(classifier instanceof EClass eClass)) {
+			return null;
+		}
+		EOperation firstOfArity = null;
+		for (EOperation op : eClass.getEAllOperations()) {
+			if (!opName.equals(op.getName()) || op.getEParameters().size() != parameterTypes.size()) {
+				continue;
+			}
+			if (firstOfArity == null) {
+				firstOfArity = op;
+			}
+			if (hasParameters(op, parameterTypes)) {
+				return op;
+			}
+		}
+		return firstOfArity;
+	}
+
+	/** Whether the operation's parameters are the declared ones, each conforming both ways. */
+	private static boolean hasParameters(EOperation operation, List<EClassifier> parameterTypes) {
+		for (int i = 0; i < parameterTypes.size(); i++) {
+			EClassifier declared = parameterTypes.get(i);
+			EClassifier parameter = operation.getEParameters().get(i).getEType();
+			if (declared == null || !OclTypeRules.conformsTo(declared, parameter)
+					|| !OclTypeRules.conformsTo(parameter, declared)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** The types a context declaration's parameters name, {@code null} where one does not resolve. */
+	private List<EClassifier> declaredParameterTypes(EClassifier contextType,
+			OclParser.ParameterListContext params) {
+		if (params == null) {
+			return List.of();
+		}
+		OclAstBuilder types = new OclAstBuilder(contextType, packageRegistry, strictPropertyResolution);
+		types.support.registerPackageAliases(packageAliases);
+		importedPackages.forEach(types.support::importPackage);
+		List<EClassifier> resolved = new ArrayList<>();
+		for (OclParser.ParameterContext param : params.parameter()) {
+			resolved.add(types.resolveTypeExpression(param.typeExpression()));
+		}
+		return resolved;
 	}
 
 	private EStructuralFeature resolveProperty(EClassifier classifier, String propName) {

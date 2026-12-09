@@ -86,6 +86,7 @@ import org.eclipse.fennec.m2x.ocl.api.OclOperation;
 import org.eclipse.fennec.m2x.ocl.api.OclOperationException;
 import org.eclipse.fennec.m2x.ocl.api.OclOperationProvider;
 import org.eclipse.fennec.m2x.ocl.api.OclResult;
+import org.eclipse.fennec.m2x.ocl.api.OclValues;
 
 /**
  * Core OCL expression evaluator using the EMF-generated {@link OclSwitch}
@@ -683,7 +684,7 @@ public class OclEvaluator extends OclSwitch<Object> {
 		// the Java method itself; a class that declares an operation of that name keeps it (#459)
 		if (source instanceof EObject reflectiveTarget
 				&& EObjectOperations.handles(opName, args.length)
-				&& findOperation(reflectiveTarget.eClass(), opName, args.length) == null) {
+				&& findOperation(reflectiveTarget.eClass(), opName, args) == null) {
 			try {
 				return wrapNull(EObjectOperations.invoke(opName, reflectiveTarget, args));
 			} catch (RuntimeException e) {
@@ -700,15 +701,12 @@ public class OclEvaluator extends OclSwitch<Object> {
 		EOperation operation = exp.getReferredOperation();
 		boolean foundByName = false;
 		if (operation == null && source instanceof EObject eo) {
-			operation = findOperation(eo.eClass(), opName, args.length);
+			operation = findOperation(eo.eClass(), opName, args);
 			foundByName = operation != null;
 		}
 		if (operation != null && source instanceof EObject eo) {
 			try {
-				EList<Object> eArgs = args.length > 0
-						? new BasicEList<>(Arrays.asList(args))
-						: ECollections.emptyEList();
-				return wrapNull(eo.eInvoke(operation, eArgs));
+				return wrapNull(eo.eInvoke(operation, invocationArguments(operation, args)));
 			} catch (InvocationTargetException e) {
 				Throwable cause = e.getCause();
 				return addError("Operation invocation failed: " + opName + " - " + (cause != null ? cause.getMessage() : e.getMessage()));
@@ -1991,14 +1989,53 @@ public class OclEvaluator extends OclSwitch<Object> {
 	 */
 	/**
 	 * The operation of the class, own or inherited, with this name and number of parameters.
+	 *
+	 * <p>Of several operations of that name and arity — Ecore's
+	 * {@code getEStructuralFeature(Integer)} and {@code (String)} — the one whose parameters the
+	 * argument values fit (#460). The first declared where none does, so that what a call
+	 * reports is the operation it names.
 	 */
-	private static EOperation findOperation(EClass eClass, String name, int arity) {
+	private static EOperation findOperation(EClass eClass, String name, Object[] args) {
+		EOperation firstOfArity = null;
 		for (EOperation candidate : eClass.getEAllOperations()) {
-			if (candidate.getName().equals(name) && candidate.getEParameters().size() == arity) {
+			if (!candidate.getName().equals(name) || candidate.getEParameters().size() != args.length) {
+				continue;
+			}
+			if (firstOfArity == null) {
+				firstOfArity = candidate;
+			}
+			if (argumentsFit(candidate, args)) {
 				return candidate;
 			}
 		}
-		return null;
+		return firstOfArity;
+	}
+
+	/**
+	 * The arguments of a call as the operation declares them: an OCL Integer is a {@code Long}
+	 * and an OCL Real a {@code BigDecimal}, while a generated {@code eInvoke} casts to the
+	 * instance class of the parameter — {@code int} for an {@code EInt} (#460).
+	 */
+	private static EList<Object> invocationArguments(EOperation operation, Object[] args) {
+		if (args.length == 0) {
+			return ECollections.emptyEList();
+		}
+		List<Object> converted = new ArrayList<>(args.length);
+		for (int i = 0; i < args.length; i++) {
+			converted.add(OclValues.toEcore(args[i], operation.getEParameters().get(i).getEType()));
+		}
+		return new BasicEList<>(converted);
+	}
+
+	/** Whether each argument value is an instance of its parameter's type; null fits any. */
+	private static boolean argumentsFit(EOperation operation, Object[] args) {
+		for (int i = 0; i < args.length; i++) {
+			EClassifier parameterType = operation.getEParameters().get(i).getEType();
+			if (args[i] != null && parameterType != null && !parameterType.isInstance(args[i])) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private Object tryPropertyInterceptor(EObject target, String propName) {
