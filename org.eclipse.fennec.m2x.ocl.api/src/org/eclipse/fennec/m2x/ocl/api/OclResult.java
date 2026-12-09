@@ -49,6 +49,14 @@ import org.eclipse.emf.common.util.Diagnostic;
 public record OclResult(Object value, List<Diagnostic> diagnostics) {
 
 	/**
+	 * The {@link Diagnostic#getCode() code} of the warning that says where an {@code invalid}
+	 * was produced (#304). A caller that handles {@code invalid} itself tells these from the
+	 * other diagnostics by it, and a language built on OCL can hold one back for a variable
+	 * whose reader only tests the value (#461).
+	 */
+	public static final int INVALID_ORIGIN = 1;
+
+	/**
 	 * Canonical constructor with validation.
 	 */
 	public OclResult {

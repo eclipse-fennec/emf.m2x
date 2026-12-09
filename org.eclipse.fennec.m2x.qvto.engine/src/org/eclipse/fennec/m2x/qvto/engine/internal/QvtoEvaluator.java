@@ -191,6 +191,12 @@ public class QvtoEvaluator {
 	private final Map<String, Boolean> passesBackByName = new HashMap<>();
 	/** The last call the OCL engine made through {@link #callFromOcl} (#336). */
 	private OclCall lastOclCall;
+	/** The origin warnings of the value a variable is being bound to, or null (#461). */
+	private List<Diagnostic> boundInvalidOrigins;
+	/** Per variable bound to {@code invalid}, its origin warnings until it is read (#461). */
+	private final Map<Variable, List<Diagnostic>> heldInvalidOrigins = new IdentityHashMap<>();
+	/** Per expression: the variables it reads as a value, rather than testing them (#461). */
+	private final Map<OclExpression, List<VariableExp>> valueReads = new IdentityHashMap<>();
 	private final QvtoBlackboxRegistry blackboxRegistry;
 	private final QvtoModelOperations modelOperations;
 	private final QvtoEngineServices engine;
@@ -840,6 +846,7 @@ public class QvtoEvaluator {
 	 * current QVT-O environment as OclContext.
 	 */
 	private Object evalOcl(OclExpression expr) {
+		releaseHeldInvalidOrigins(expr);
 		Map<String, Object> vars = env.allVisibleVariables();
 		EObject self = null;
 		Object selfObj = vars.get("self");
@@ -2147,6 +2154,10 @@ public class QvtoEvaluator {
 	 * the expression stands — {@code unit:line:column} when the node is one this engine parsed.
 	 */
 	private void addOclDiagnostic(Diagnostic diagnostic) {
+		if (boundInvalidOrigins != null && diagnostic.getCode() == OclResult.INVALID_ORIGIN) {
+			boundInvalidOrigins.add(diagnostic);
+			return;
+		}
 		SourcePosition position = null;
 		if (diagnostic.getData() != null) {
 			for (Object entry : diagnostic.getData()) {
@@ -2158,10 +2169,89 @@ public class QvtoEvaluator {
 				}
 			}
 		}
-		String message = position == null
-				? diagnostic.getMessage()
-				: position + " " + diagnostic.getMessage();
-		addDiagnostic(diagnostic.getSeverity(), message);
+		addPlaced(diagnostic.getSeverity(), position, diagnostic.getMessage());
+	}
+
+	/** Takes over a diagnostic at the place a given node stands, rather than its own (#461). */
+	private void addOclDiagnosticAt(Diagnostic diagnostic, EObject node) {
+		addPlaced(diagnostic.getSeverity(), engine.positionOf(node), diagnostic.getMessage());
+	}
+
+	private void addPlaced(int severity, SourcePosition position, String message) {
+		addDiagnostic(severity, position == null ? message : position + " " + message);
+	}
+
+	/**
+	 * Evaluates what a variable is bound to, holding back the warning that says where an
+	 * {@code invalid} was produced (#304) until the variable is read as a value (#461).
+	 *
+	 * <p>{@code oclIsInvalid()} and {@code oclIsUndefined()} are how an expression handles an
+	 * {@code invalid}; a block that does no more than test the variable has handled it, and
+	 * nothing is reported.
+	 *
+	 * @param variable the variable the value is bound to
+	 * @param evaluation evaluates the value
+	 * @return the value
+	 */
+	private Object evalBoundValue(Variable variable, Supplier<Object> evaluation) {
+		List<Diagnostic> enclosing = boundInvalidOrigins;
+		List<Diagnostic> origins = new ArrayList<>();
+		boundInvalidOrigins = origins;
+		Object value = null;
+		try {
+			value = evaluation.get();
+		} finally {
+			boundInvalidOrigins = enclosing;
+			if (unwrapNull(value) == OclInvalid.INSTANCE && !origins.isEmpty()) {
+				heldInvalidOrigins.put(variable, origins);
+			} else {
+				heldInvalidOrigins.remove(variable);
+				origins.forEach(this::addOclDiagnostic);
+			}
+		}
+		return value;
+	}
+
+	/**
+	 * Reports what {@link #evalBoundValue} held, where the expression about to be evaluated
+	 * reads the variable as a value — every read but the test written for it (#461).
+	 */
+	private void releaseHeldInvalidOrigins(OclExpression expr) {
+		if (heldInvalidOrigins.isEmpty()) {
+			return;
+		}
+		for (VariableExp read : valueReads.computeIfAbsent(expr, QvtoEvaluator::valueReadsOf)) {
+			List<Diagnostic> held = heldInvalidOrigins.get(read.getReferredVariable());
+			if (held != null && env.lookup(read.getReferredVariable().getName()) == OclInvalid.INSTANCE) {
+				heldInvalidOrigins.remove(read.getReferredVariable());
+				held.forEach(diagnostic -> addOclDiagnosticAt(diagnostic, read));
+			}
+		}
+	}
+
+	/**
+	 * The reads of a variable in an expression that use its value, in the order they stand.
+	 *
+	 * <p>{@code oclIsInvalid()} and {@code oclIsUndefined()} are how an expression handles an
+	 * {@code invalid}; a read that is the source of one of them tests the value rather than
+	 * using it, and is not among these.
+	 */
+	private static List<VariableExp> valueReadsOf(OclExpression expr) {
+		List<VariableExp> reads = new ArrayList<>();
+		addValueRead(expr, reads);
+		for (TreeIterator<EObject> nodes = expr.eAllContents(); nodes.hasNext();) {
+			addValueRead(nodes.next(), reads);
+		}
+		return reads;
+	}
+
+	private static void addValueRead(EObject node, List<VariableExp> reads) {
+		if (node instanceof VariableExp read && read.getReferredVariable() != null
+				&& !(read.eContainer() instanceof OperationCallExp test && test.getOwnedSource() == read
+						&& ("oclIsInvalid".equals(test.getName())
+								|| "oclIsUndefined".equals(test.getName())))) {
+			reads.add(read);
+		}
 	}
 
 	/**
@@ -2542,7 +2632,7 @@ public class QvtoEvaluator {
 			Variable var = exp.getReferredVariable();
 			Object value = null;
 			if (var.getOwnedInit() != null) {
-				value = eval(var.getOwnedInit());
+				value = evalBoundValue(var, () -> eval(var.getOwnedInit()));
 			} else if (var.getType() != null) {
 				// §8.2.2.10: Default values when no init — zero for numeric,
 				// empty string for String, empty collection for Collection, null otherwise
@@ -2567,7 +2657,9 @@ public class QvtoEvaluator {
 				return WRAPPED_NULL;
 			}
 
-			Object value = evalAssignedValue(exp);
+			Object value = left instanceof VariableExp target && target.getReferredVariable() != null
+					? evalBoundValue(target.getReferredVariable(), () -> evalAssignedValue(exp))
+					: evalAssignedValue(exp);
 
 			if (left instanceof VariableExp varExp) {
 				String varName = varExp.getReferredVariable().getName();

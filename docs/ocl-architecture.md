@@ -274,6 +274,16 @@ further says nothing more, and a call tested on the spot (`coll->first().oclIsUn
 the origins came from tests that produce `invalid` on purpose, plus two QVT-O transformations
 that really did call `first()` on an empty collection or an operation on `null`.
 
+**A bound `invalid` is reported where it is read** (#461). `let r : Real = text.toReal() in if
+r.oclIsInvalid() then … else r endif` is how a text that may or may not be a number is converted
+without converting it twice, and the body handles what the initialiser produced. The warning of
+an `invalid` initialiser is therefore held with the variable (`OclResult.INVALID_ORIGIN` is the
+diagnostic code that marks one) and reported at the first read that uses the value, at that
+read's position; a body that does no more than test the variable with `oclIsInvalid()` or
+`oclIsUndefined()` reports nothing. The QVT-O engine does the same for `var r : Real :=
+text.toReal()` and for an assignment to a variable, holding the warning until a later expression
+reads the variable as a value.
+
 ### 4.6 Extension Interfaces
 
 ```java

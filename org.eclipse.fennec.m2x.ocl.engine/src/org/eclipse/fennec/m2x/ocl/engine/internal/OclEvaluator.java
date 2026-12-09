@@ -19,6 +19,8 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -119,6 +121,10 @@ public class OclEvaluator extends OclSwitch<Object> {
 	private final List<OclOperationProvider> customProviders;
 	private final PropertyAccessorCache accessorCache;
 	private final List<Diagnostic> diagnostics = new ArrayList<>();
+
+	/** Per let variable bound to {@code invalid}, the origin warnings held back for it (#461). */
+	private final Map<Variable, List<String>> heldInvalidOrigins = new IdentityHashMap<>();
+
 	private OclEvalEnvironment env;
 
 	/**
@@ -331,7 +337,11 @@ public class OclEvaluator extends OclSwitch<Object> {
 		Variable variable = exp.getReferredVariable();
 		String name = variable.getName();
 		if (env.contains(name)) {
-			return wrapNull(env.lookup(name));
+			Object value = env.lookup(name);
+			if (value == OclInvalid.INSTANCE && !absorbsInvalid(exp)) {
+				releaseHeldInvalidOrigins(variable);
+			}
+			return wrapNull(value);
 		}
 		// §7.5.6 / §8.1.18: implicit self — bare name resolves to self.featureName
 		if (env.contains("self")) {
@@ -369,15 +379,24 @@ public class OclEvaluator extends OclSwitch<Object> {
 			return untyped;
 		}
 		Object value = null;
+		int mark = diagnostics.size();
 		if (variable.getOwnedInit() != null) {
 			value = eval(variable.getOwnedInit());
 		}
+		List<String> enclosingHeld = value == OclInvalid.INSTANCE
+				? heldInvalidOrigins.put(variable, withholdInvalidOrigins(mark))
+				: heldInvalidOrigins.remove(variable);
 		OclEvalEnvironment previousEnv = env;
 		try {
 			env = env.nested(variable.getName(), value);
 			return wrapNull(eval(exp.getOwnedIn()));
 		} finally {
 			env = previousEnv;
+			if (enclosingHeld == null) {
+				heldInvalidOrigins.remove(variable);
+			} else {
+				heldInvalidOrigins.put(variable, enclosingHeld);
+			}
 		}
 	}
 
@@ -1709,6 +1728,46 @@ public class OclEvaluator extends OclSwitch<Object> {
 	}
 
 	/**
+	 * Takes the origin warnings of an {@code invalid} initialiser back out of the diagnostics,
+	 * to be reported where the variable is read as a value (#461).
+	 *
+	 * <p>{@code oclIsInvalid()} and {@code oclIsUndefined()} are how an expression handles an
+	 * {@code invalid}; a {@code let} whose body does no more than that with the value has
+	 * handled it, and nothing is reported. What is reported belongs to the read that uses the
+	 * value, which is where the {@code invalid} escapes.
+	 *
+	 * @param mark the size of the diagnostics before the initialiser was evaluated
+	 */
+	private List<String> withholdInvalidOrigins(int mark) {
+		List<String> held = new ArrayList<>();
+		for (Iterator<Diagnostic> it = diagnostics.listIterator(mark); it.hasNext();) {
+			Diagnostic diagnostic = it.next();
+			if (diagnostic.getCode() == OclResult.INVALID_ORIGIN) {
+				held.add(diagnostic.getMessage());
+				it.remove();
+			}
+		}
+		return held;
+	}
+
+	/** Reports what {@link #withholdInvalidOrigins(int)} held, at the read that uses it (#461). */
+	private void releaseHeldInvalidOrigins(Variable variable) {
+		List<String> held = heldInvalidOrigins.put(variable, List.of());
+		if (held != null) {
+			held.forEach(this::addInvalidOrigin);
+		}
+	}
+
+	/**
+	 * Whether the expression is the source of {@code oclIsInvalid()} or {@code oclIsUndefined()}
+	 * — the test an author writes for a value that may be {@code invalid}.
+	 */
+	private static boolean absorbsInvalid(OclExpression exp) {
+		return exp.eContainer() instanceof OperationCallExp test && test.getOwnedSource() == exp
+				&& ("oclIsInvalid".equals(test.getName()) || "oclIsUndefined".equals(test.getName()));
+	}
+
+	/**
 	 * Says where an {@code invalid} comes from (#304).
 	 *
 	 * <p>A standard-library operation answers {@code invalid} for values it is not defined
@@ -1732,8 +1791,7 @@ public class OclEvaluator extends OclSwitch<Object> {
 				return;
 			}
 		}
-		if (exp.eContainer() instanceof OperationCallExp test && test.getOwnedSource() == exp
-				&& ("oclIsInvalid".equals(test.getName()) || "oclIsUndefined".equals(test.getName()))) {
+		if (absorbsInvalid(exp)) {
 			return;
 		}
 		StringBuilder message = new StringBuilder("'").append(exp.getName()).append("' on ")
@@ -1744,7 +1802,13 @@ public class OclEvaluator extends OclSwitch<Object> {
 				message.append(i > 0 ? ", " : "").append(describeValue(args[i]));
 			}
 		}
-		addWarning(message.append(" is invalid").toString());
+		addInvalidOrigin(message.append(" is invalid").toString());
+	}
+
+	/** Records an origin warning, and remembers it as one a {@code let} may hold back (#461). */
+	private void addInvalidOrigin(String message) {
+		diagnostics.add(new BasicDiagnostic(Diagnostic.WARNING, SOURCE_ID,
+				OclResult.INVALID_ORIGIN, message, nodeData()));
 	}
 
 	/** A value as a diagnostic names it: short, and by its OCL kind for a collection. */

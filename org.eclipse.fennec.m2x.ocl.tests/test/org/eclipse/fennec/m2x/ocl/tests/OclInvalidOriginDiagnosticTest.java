@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.ecore.EObject;
@@ -113,5 +114,56 @@ class OclInvalidOriginDiagnosticTest extends AbstractOclTest {
 		OclResult result = evalResult("Sequence{1, 2}->first()");
 		assertEquals(1L, result.value());
 		assertQuiet(result);
+	}
+
+	// --- #461: an invalid bound by let ---
+
+	@Test
+	@DisplayName("#461: a let variable the body only tests with oclIsInvalid() says nothing")
+	void letVariableTestedWithOclIsInvalid() throws OclParseException {
+		OclResult result = evalResult(
+				"let r : Real = 'north'.toReal() in if r.oclIsInvalid() then -1 else r endif");
+		assertEquals(-1L, result.value());
+		assertQuiet(result);
+	}
+
+	@Test
+	@DisplayName("#461: oclIsUndefined() on the let variable absorbs it too")
+	void letVariableTestedWithOclIsUndefined() throws OclParseException {
+		OclResult result = evalResult(
+				"let r : Real = 'north'.toReal() in if r.oclIsUndefined() then -1 else r endif");
+		assertEquals(-1L, result.value());
+		assertQuiet(result);
+	}
+
+	@Test
+	@DisplayName("#461: a let variable used as a value is reported, at the use")
+	void letVariableUsedAsAValue() throws OclParseException {
+		assertWarned(evalResult("let r : Real = 1 / 0 in r + 1"), "'/' on 1 with 0 is invalid");
+	}
+
+	@Test
+	@DisplayName("#461: read as a value twice, the let variable is reported once")
+	void letVariableReadTwice() throws OclParseException {
+		// Both parts hold the invalid, so both reads happened
+		OclResult result = evalResult("let r : Real = 1 / 0 in Tuple{a = r, b = r}");
+		assertEquals(Map.of("a", OclInvalid.INSTANCE, "b", OclInvalid.INSTANCE), result.value());
+		assertEquals(1, result.diagnostics().size(), () -> "one diagnostic: " + result.diagnostics());
+		assertEquals("'/' on 1 with 0 is invalid", result.diagnostics().get(0).getMessage());
+	}
+
+	@Test
+	@DisplayName("#461: a let variable the body never reads says nothing")
+	void letVariableNeverRead() throws OclParseException {
+		OclResult result = evalResult("let r : Real = 1 / 0 in 42");
+		assertEquals(42L, result.value());
+		assertQuiet(result);
+	}
+
+	@Test
+	@DisplayName("#461: tested and then used as a value, the let variable is reported at the use")
+	void letVariableTestedThenUsed() throws OclParseException {
+		assertWarned(evalResult("let r : Real = 1 / 0 in if r.oclIsInvalid() then r else 0 endif"),
+				"'/' on 1 with 0 is invalid");
 	}
 }
