@@ -19,7 +19,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
-import java.util.Map;
 
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.ecore.EObject;
@@ -145,9 +144,11 @@ class OclInvalidOriginDiagnosticTest extends AbstractOclTest {
 	@Test
 	@DisplayName("#461: read as a value twice, the let variable is reported once")
 	void letVariableReadTwice() throws OclParseException {
-		// Both parts hold the invalid, so both reads happened
-		OclResult result = evalResult("let r : Real = 1 / 0 in Tuple{a = r, b = r}");
-		assertEquals(Map.of("a", OclInvalid.INSTANCE, "b", OclInvalid.INSTANCE), result.value());
+		// Each tuple is invalid for the one read it holds (§7.4.13, #448), so an answer of true
+		// is both reads having happened — a tuple does not carry an invalid part as a value
+		OclResult result = evalResult(
+				"let r : Real = 1 / 0 in Tuple{a = r}.oclIsInvalid() and Tuple{b = r}.oclIsInvalid()");
+		assertEquals(Boolean.TRUE, result.value());
 		assertEquals(1, result.diagnostics().size(), () -> "one diagnostic: " + result.diagnostics());
 		assertEquals("'/' on 1 with 0 is invalid", result.diagnostics().get(0).getMessage());
 	}
