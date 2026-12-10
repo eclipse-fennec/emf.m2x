@@ -38,6 +38,8 @@ import java.util.regex.Matcher;
 import org.eclipse.emf.common.util.BasicDiagnostic;
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.ecore.EClassifier;
+import org.eclipse.emf.ecore.EDataType;
+import org.eclipse.emf.ecore.EEnumLiteral;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.m2x.m2t.api.M2tConfiguration;
@@ -1463,6 +1465,10 @@ public class M2tEvaluator {
 
 	/** The name of a value's type, for a message. */
 	private static String typeName(Object value) {
+		// the enumeration of a literal, not Ecore's EEnumLiteral, which names nothing (#433)
+		if (value instanceof EEnumLiteral literal && literal.getEEnum() != null) {
+			return OclTypeRules.nameOf(literal.getEEnum());
+		}
 		EClassifier type = runtimeType(value);
 		return type != null ? OclTypeRules.nameOf(type) : value.getClass().getSimpleName();
 	}
@@ -1512,11 +1518,21 @@ public class M2tEvaluator {
 
 	/**
 	 * Whether a value is an instance of a declared type, as far as the value tells: a value whose
-	 * type is not known here — a collection, an enumerator, a Java object — is taken as fitting.
-	 * {@code null} fits every type; whether a null is wanted is for the caller to say.
+	 * type is not known here — a collection, a Java object — is taken as fitting. {@code null}
+	 * fits every type; whether a null is wanted is for the caller to say.
+	 *
+	 * <p>A value of a data type is asked of the data type itself (#433). The value of an
+	 * enumeration is one of its literals, not an instance of its classifier: a dynamic model
+	 * holds the {@code EEnumLiteral}, an {@code EObject} whose {@code eClass()} is Ecore's
+	 * {@code EEnumLiteral} and says nothing about {@code Privilege}; a generated one holds the
+	 * Java constant. {@code EEnum.isInstance} knows both, and knows a literal of another
+	 * enumeration from one of its own.
 	 */
 	private static boolean conformsAtRuntime(Object value, EClassifier type) {
 		if (value == null || type == null || type == M2tPackage.Literals.BODY) {
+			return true;
+		}
+		if (type instanceof EDataType dataType && dataType.isInstance(value)) {
 			return true;
 		}
 		EClassifier valueType = OclTypeRules.normalize(runtimeType(value));
