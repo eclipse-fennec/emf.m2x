@@ -153,9 +153,10 @@ public class QvtrPatternMatcher {
 				results.add(new HashMap<>(preBindings));
 			}
 		} else {
-			// Collect all instances from the extent
+			// The instances of the type that can match: where the template says a property is
+			// a value the bindings already hold, only the objects that hold it (#446)
 			TypedModel typedModel = domain.getTypedModel();
-			List<EObject> candidates = extentManager.allInstances(typedModel, rootType);
+			List<EObject> candidates = candidates(objectTemplate, typedModel, rootType, preBindings);
 
 			for (EObject candidate : candidates) {
 				Map<String, Object> bindings = new HashMap<>(preBindings);
@@ -171,6 +172,45 @@ public class QvtrPatternMatcher {
 			}
 		}
 		return results;
+	}
+
+	/**
+	 * The objects to try the template against (#446).
+	 *
+	 * <p>A domain is matched once per binding of the other domains, and reading every instance
+	 * of its type each time is what made a run grow with the square of the model. Where the
+	 * template says a single-valued property is a variable the bindings already bind — {@code
+	 * t : EAnnotation { source = an, eModelElement = tc }} with {@code an} and {@code tc}
+	 * bound — only the objects holding that value can match, and the index answers with them.
+	 * Everything else about the template is matched as before, against each of them.
+	 */
+	private List<EObject> candidates(ObjectTemplateExp template, TypedModel typedModel,
+			EClass rootType, Map<String, Object> preBindings) {
+		List<EObject> fewest = null;
+		for (PropertyTemplateItem item : template.getPart()) {
+			if (item.isIsOpposite() || !(item.getValue() instanceof VariableExp variable)
+					|| variable.getReferredVariable() == null) {
+				continue;
+			}
+			String name = variable.getReferredVariable().getName();
+			if (name == null || !preBindings.containsKey(name)
+					|| item.getReferredProperty() == null) {
+				continue;
+			}
+			EStructuralFeature feature = rootType.getEStructuralFeature(
+					item.getReferredProperty().getName());
+			if (feature == null || feature.isMany() || feature.isDerived()) {
+				continue;
+			}
+			// the property that tells the objects apart best: an annotation's source is one of
+			// ten, the element it annotates is one of one
+			List<EObject> holders = extentManager.instancesWith(typedModel, rootType, feature,
+					preBindings.get(name));
+			if (fewest == null || holders.size() < fewest.size()) {
+				fewest = holders;
+			}
+		}
+		return fewest != null ? fewest : extentManager.allInstances(typedModel, rootType);
 	}
 
 	/**

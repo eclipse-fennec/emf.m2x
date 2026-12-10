@@ -189,9 +189,12 @@ public class QvtrBlackboxBridge {
 
 	/** Adds what an operation returned to the target extent, if it is a new root. */
 	private void place(Object value, TypedModel targetModel) {
+		// What the operation did to the model is its own: the index of the extent cannot have
+		// followed it, so it is dropped and collected afresh (#446)
+		extentManager.invalidate(extentManager.getExtent(targetModel));
 		if (value instanceof EObject created && created.eContainer() == null
 				&& !extentManager.getExtent(targetModel).getContents().contains(created)) {
-			extentManager.getExtent(targetModel).add(created);
+			extentManager.addRoot(targetModel, created);
 		}
 	}
 
