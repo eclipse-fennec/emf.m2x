@@ -19,6 +19,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 import org.antlr.v4.runtime.ParserRuleContext;
@@ -101,10 +102,12 @@ class M2tModuleBuilder extends M2tParserBaseVisitor<Object> {
 		this.unitName = unitName;
 		this.exprBuilder = new M2tExpressionBuilder(contextType, packageRegistry);
 		this.packageRegistry = packageRegistry;
-		// §9.4.1's second lookup, and where its warning goes (#430)
-		exprBuilder.support.setDeprecatedEscapeSink(warning -> warnings.add(
+		Consumer<Resource.Diagnostic> sink = warning -> warnings.add(
 				new SourcePosition(unitName, warning.getLine(), warning.getColumn())
-						+ ": " + warning.getMessage()));
+						+ ": " + warning.getMessage());
+		exprBuilder.support.setWarningSink(sink);
+		// §9.4.1's second lookup, and where its warning goes (#430)
+		exprBuilder.support.setDeprecatedEscapeSink(sink);
 	}
 
 	/**

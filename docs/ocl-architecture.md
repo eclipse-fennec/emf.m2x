@@ -572,6 +572,7 @@ shared by the expression builders of OCL, QVT-R and MTL (and QVT-O in stage B):
 |---|---|
 | `OclTypeRules` | Conformance (§8.2.1, §11.2–§11.7), common supertype, normalization of Ecore data types (`EString` is `String`, `EInt`/`ELong`/… `Integer`, `EDouble`/`EFloat` `Real`, `EBoolean` `Boolean`) |
 | `OclLibrarySignatures` | The library operations (§11) in a generic notation — `T` element type, `Self` receiver, `SelfKind(P)`, `Common(P, Q)`, `Flat(P)`, `ArgN`, `ArgElemN`, `TypeArgN`, `Tuple(a : P)` — so that the result type follows from the signature, as in Eclipse Pivot's `oclstdlib`, not from code per operation as in Eclipse OCL classic. Looked up along the receiver's chain (`Set` → `Collection` → `OclAny`, `UnlimitedNatural` → `Integer` → `Real` → `OclAny`); the first signature whose parameters the arguments conform to wins. `extend(...)` adds a language's operations. Beyond §11 it holds OCL 2.5's generalized `union`/`intersection` and what the evaluator implements beyond that (`Set - Bag`, `Bag - Bag`, …), marked as such |
+| `OclDisjointComparison` | The warning for `=`, `<>`, `includes`, `excludes`, `count`, `indexOf`, `includesAll` and `excludesAll` whose two sides share no value (#452) |
 | `OclTypeChecker` | The same rules over a finished AST, for `OclEngine.validate` (`OclParserSupport.validate`) |
 
 **Gradual.** `null` is an unknown type and conforms to everything: an external variable, a
@@ -590,6 +591,21 @@ not at the cursor, which by the time a node is typed stands on its last part: th
 builder where each node they built begins (`recordNode`, from their `visit`), and a wrong number of
 arguments stays at the call. The
 evaluator keeps its run-time checks: they are what a value of unknown type meets.
+
+**What is a warning** (#452): a comparison of two types that share no value — an enumeration and
+a `String`, a `String` and an `Integer`. `=` and `<>` are defined on `OclAny` (§11.3.1) and
+`includes`, `excludes`, `count` and `indexOf` take one, so the call is legal and its result a
+constant — `=` is true of "instances of the same DataType [with] the same value" and "false
+otherwise" (§11.3.1), and `indexOf`, whose precondition is `self->includes(obj)` (§11.7.3,
+§11.7.5), answers `invalid`:
+`'=' compares company::Status with String; the two types share no value, the result is always
+false. Did you mean Status::SENIOR?`. A type is closed enough to say that of itself when it is a
+primitive type or an enumeration; two classes may have a common subclass and two collections may
+both be empty, so neither pair is reported. `excludesAll` is reported for a collection of such values whatever
+it holds, `includesAll` only where the argument is a collection literal of at least one item:
+both are a `forAll` over the argument (§11.7.1), which is true of an empty one. The warning goes to the host's
+`AbstractExpressionBuilder.setWarningSink` — QVT-O, QVT-R and MTL carry it to a run of the unit,
+and OCL, which has no parse channel for warnings (#440), reports it from `validate`.
 
 **Overloads.** A classifier may declare several operations of one name (§7.5.4), and generated
 metamodels do — Ecore's own `EClass::getEStructuralFeature(EInt)` and `(EString)`. Among the

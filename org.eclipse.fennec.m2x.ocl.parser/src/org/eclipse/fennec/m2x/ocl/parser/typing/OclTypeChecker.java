@@ -66,7 +66,8 @@ public final class OclTypeChecker {
 	 * Checks an expression and everything it contains.
 	 *
 	 * @param expression the expression, must not be {@code null}
-	 * @return one ERROR per type that is known and does not fit, empty if there is none
+	 * @return one ERROR per type that is known and does not fit, one WARNING per comparison of
+	 *         two types that share no value, empty if there is neither
 	 */
 	public List<Diagnostic> check(OclExpression expression) {
 		Objects.requireNonNull(expression, "expression must not be null");
@@ -84,6 +85,9 @@ public final class OclTypeChecker {
 			};
 			if (problem != null) {
 				diagnostics.add(new BasicDiagnostic(Diagnostic.ERROR, SOURCE, 0, problem, new Object[] { node }));
+			} else if (node instanceof OperationCallExp call
+					&& OclDisjointComparison.messageFor(call) instanceof String disjoint) {
+				diagnostics.add(new BasicDiagnostic(Diagnostic.WARNING, SOURCE, 0, disjoint, new Object[] { node }));
 			}
 		}
 		return diagnostics;

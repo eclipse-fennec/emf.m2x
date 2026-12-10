@@ -491,6 +491,8 @@ In a template, query or macro, `self` is the first parameter; in a `post` expres
 
 The underscore alone, `_post`, is the escape OCL 2.0 and 2.2 used. It still works, as §9.4.1 describes it: a property name with a leading underscore is looked up **as written first**, and only if the metamodel has no such feature is it looked up again without the underscore. So `[i._post/]` reaches `post` when there is no `_post` — and a feature really called `_post` keeps `_post`. A generation reports a WARNING where the second lookup was needed: `doc:4:3: '_post' is a deprecated escape of 'post'; write _'post' (§9.3)`.
 
+A comparison of two types that share no value is warned about the same way (OCL §11.3.1, #452): `[if (i.shade = 'RED')]` is legal and always false — `'=' compares notes::Shade with String; the two types share no value, the result is always false. Did you mean Shade::RED?`.
+
 The second lookup is a metamodel lookup and nothing else: an iterator variable or template parameter you declare with a leading underscore keeps the name you gave it. The prefix is deprecated since OCL 2.3 and goes in OCL 3.0.
 
 Both lookups happen while the module is parsed, so they need the type of the expression's source. Where the parser does not have it — a template over `EObject`, say — the name is resolved when the generation runs, and that lookup takes `_post` literally: there is no second lookup and no warning at run time.
