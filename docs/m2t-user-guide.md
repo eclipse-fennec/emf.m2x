@@ -540,7 +540,7 @@ What a for block iterates over (MOFM2T §8.1.8):
 - `null`: nothing;
 - `invalid`: nothing, and an ERROR.
 
-An element that is no instance of the loop variable's type is skipped, with one ERROR per block: `[for (a : EAttribute | c.eStructuralFeatures)]` leaves out the references. A for block takes an init section after its header; it is evaluated per iteration and sees the loop variable:
+An element that is no instance of the loop variable's type is skipped, with one ERROR per block: `[for (a : EAttribute | c.eStructuralFeatures)]` leaves out the references. **An enumeration is a type like any other here** (#433): `[for (g : Privilege | a.grant)]` iterates the literals of a many-valued `Privilege` attribute, whether the model is loaded dynamically — where each value is the `EEnumLiteral` itself — or comes from generated code, where it is the Java constant. A literal of another enumeration is skipped as anything else is, and the ERROR names that enumeration: `The for block skips the elements that are no Colour, among them a Privilege`. The same holds for a template parameter and a `let` declared with an enumeration. A for block takes an init section after its header; it is evaluated per iteration and sees the loop variable:
 
 ```mtl
 [for (f : EStructuralFeature | c.eStructuralFeatures) { u : String = f.name.toUpper(); }][u/] [/for]
