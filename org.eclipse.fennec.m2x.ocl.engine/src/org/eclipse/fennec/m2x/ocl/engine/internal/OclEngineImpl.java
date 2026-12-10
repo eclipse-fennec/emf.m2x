@@ -70,6 +70,7 @@ import org.eclipse.fennec.m2x.ocl.api.OclParseException;
 import org.eclipse.fennec.m2x.ocl.api.OclParseResult;
 import org.eclipse.fennec.m2x.ocl.api.OclResult;
 import org.eclipse.fennec.m2x.ocl.api.OclStandardLibrary;
+import org.eclipse.fennec.m2x.ocl.engine.internal.DefRegistry.BodyKey;
 import org.eclipse.fennec.m2x.ocl.engine.internal.DefRegistry.DefEntry;
 import org.eclipse.fennec.m2x.ocl.engine.internal.DefRegistry.DefKey;
 import org.eclipse.fennec.m2x.unit.api.PreparedContext;
@@ -113,7 +114,7 @@ public class OclEngineImpl implements OclDelegateSupport {
 	private final Map<CompleteOclDocument, LoadedDefs> documentContributions = new ConcurrentHashMap<>();
 	private final Map<DefKey, DefEntry> defProperties = new ConcurrentHashMap<>();
 	private final Map<DefKey, DefEntry> deriveProperties = new ConcurrentHashMap<>();
-	private final Map<DefKey, DefEntry> documentBodies = new ConcurrentHashMap<>();
+	private final Map<BodyKey, DefEntry> documentBodies = new ConcurrentHashMap<>();
 	/** The pre- and postconditions documents state, per operation (#323). */
 	private final Map<EOperation, List<Constraint>> documentConditions = new ConcurrentHashMap<>();
 	private final Map<EClassifier, List<Constraint>> documentInvariants = new ConcurrentHashMap<>();
@@ -233,7 +234,7 @@ public class OclEngineImpl implements OclDelegateSupport {
 		Set<DefKey> keys = new LinkedHashSet<>();
 		List<OclOperationProvider> providers = new ArrayList<>();
 		Set<DefKey> derivations = new LinkedHashSet<>();
-		Set<DefKey> bodies = new LinkedHashSet<>();
+		Set<BodyKey> bodies = new LinkedHashSet<>();
 		List<Constraint> invariants = new ArrayList<>();
 		List<Constraint> conditions = new ArrayList<>();
 		for (Constraint c : constraints) {
@@ -272,7 +273,7 @@ public class OclEngineImpl implements OclDelegateSupport {
 				for (EParameter p : c.getContextOperation().getEParameters()) {
 					paramNames.add(p.getName());
 				}
-				DefKey key = new DefKey(c.getContextClassifier(), c.getContextOperation().getName());
+				BodyKey key = BodyKey.of(c.getContextClassifier(), c.getContextOperation());
 				documentBodies.put(key, new DefEntry(c.getSpecification(), paramNames, false));
 				bodies.add(key);
 				continue;
@@ -309,7 +310,7 @@ public class OclEngineImpl implements OclDelegateSupport {
 
 	/** What one Complete OCL document put into effect, so that it can be taken out again. */
 	private record LoadedDefs(Set<DefKey> properties, List<OclOperationProvider> providers,
-			Set<DefKey> derivations, Set<DefKey> bodies, List<Constraint> invariants,
+			Set<DefKey> derivations, Set<BodyKey> bodies, List<Constraint> invariants,
 			List<Constraint> conditions) {
 	}
 
