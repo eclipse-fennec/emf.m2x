@@ -248,6 +248,7 @@ public class QvtrEvaluator {
 			stopWatching.run();
 			// The run is complete: a post-check checks the models as they are now
 			extentManager.dropSnapshots();
+			extentManager.close();
 			originals = null;
 		}
 		// An enforce run checks only the target model's checked domains, unless asked to check
@@ -890,9 +891,12 @@ public class QvtrEvaluator {
 				}
 				List<String> variables = templateVariables(domain);
 				List<QvtrTraceManager.TraceRecord> traces = traceManager.lookup(relation, List.of());
+				Map<EObject, List<QvtrTraceManager.TraceRecord>> tracesByObject =
+						tracesByObject(traces, variables);
 				for (Map<String, Object> binding : patternMatcher.matchDomain(domain,
 						initializedBindings(relation, Map.of()))) {
-					if (traces.stream().anyMatch(trace -> holdsFor(trace, binding, variables))) {
+					if (tracesFor(binding, variables, tracesByObject, traces).stream()
+							.anyMatch(trace -> holdsFor(trace, binding, variables))) {
 						continue;
 					}
 					for (String variable : variables) {
@@ -953,7 +957,41 @@ public class QvtrEvaluator {
 			EcoreUtil.remove(object);
 		} else {
 			extent.getContents().remove(object);
+			// a root the index cannot have seen go (#446)
+			extentManager.invalidate(extent);
 		}
+	}
+
+	/**
+	 * The records of a relation by each object they bind to a template variable (#446).
+	 *
+	 * <p>A binding holds where a record binds every object of it to the same variable, so the
+	 * records worth testing are those that mention the binding's own objects — not all of them,
+	 * which is one more place a run grew with the square of the model.
+	 */
+	private static Map<EObject, List<QvtrTraceManager.TraceRecord>> tracesByObject(
+			List<QvtrTraceManager.TraceRecord> traces, List<String> variables) {
+		Map<EObject, List<QvtrTraceManager.TraceRecord>> byObject = new IdentityHashMap<>();
+		for (QvtrTraceManager.TraceRecord trace : traces) {
+			for (String variable : variables) {
+				if (trace.bindings().get(variable) instanceof EObject object) {
+					byObject.computeIfAbsent(object, o -> new ArrayList<>()).add(trace);
+				}
+			}
+		}
+		return byObject;
+	}
+
+	/** The records that can hold for a binding: those that bind one of its objects. */
+	private static List<QvtrTraceManager.TraceRecord> tracesFor(Map<String, Object> binding,
+			List<String> variables, Map<EObject, List<QvtrTraceManager.TraceRecord>> byObject,
+			List<QvtrTraceManager.TraceRecord> all) {
+		for (String variable : variables) {
+			if (binding.get(variable) instanceof EObject object) {
+				return byObject.getOrDefault(object, List.of());
+			}
+		}
+		return all;
 	}
 
 	/** Whether a trace record binds the domain's template variables to the same objects. */

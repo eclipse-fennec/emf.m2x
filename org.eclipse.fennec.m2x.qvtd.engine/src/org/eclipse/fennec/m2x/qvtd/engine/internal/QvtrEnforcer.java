@@ -166,10 +166,9 @@ public class QvtrEnforcer {
 		// Every object created here that no container holds is a root of the target model — also
 		// a Schema created by a nested template and holding the Table through the opposite of
 		// Table.schema, which used to hang in no extent (#351)
-		List<EObject> contents = extentManager.getExtent(targetModel).getContents();
 		for (EObject object : created) {
-			if (object.eContainer() == null && !contents.contains(object)) {
-				extentManager.getExtent(targetModel).add(object);
+			if (object.eContainer() == null && !extentManager.isRoot(targetModel, object)) {
+				extentManager.addRoot(targetModel, object);
 			}
 		}
 		created.clear();
@@ -398,7 +397,6 @@ public class QvtrEnforcer {
 		if (keys.isEmpty()) {
 			return null;
 		}
-		List<EObject> candidates = null;
 		for (Key key : keys) {
 			Map<EStructuralFeature, Object> values = new LinkedHashMap<>();
 			Map<EStructuralFeature, EObject> owners = new LinkedHashMap<>();
@@ -438,16 +436,53 @@ public class QvtrEnforcer {
 			if (!applies) {
 				continue;
 			}
-			if (candidates == null) {
-				candidates = extentManager.allInstances(targetModel, eClass);
-			}
-			for (EObject candidate : candidates) {
+			for (EObject candidate : keyCandidates(targetModel, eClass, values, owners)) {
 				if (keyMatches(candidate, values, owners)) {
 					return candidate;
 				}
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * The objects a key can name: those that hold one of its values, rather than every instance
+	 * of the class (#446).
+	 *
+	 * <p>A key says what tells the objects of a class apart, so the index of one of its parts
+	 * answers with few — often one. The part with the fewest is the one to try; what the key
+	 * says besides is checked on each of them, as before. An object held by an owner (an
+	 * {@code opposite} part) is looked for among the instances: the owner's side is checked
+	 * there.
+	 */
+	private List<EObject> keyCandidates(TypedModel targetModel, EClass eClass,
+			Map<EStructuralFeature, Object> values, Map<EStructuralFeature, EObject> owners) {
+		List<EObject> fewest = null;
+		for (Map.Entry<EStructuralFeature, Object> entry : values.entrySet()) {
+			EStructuralFeature feature = eClass.getEStructuralFeature(entry.getKey().getName());
+			if (feature == null || feature.isMany() || feature.isDerived()) {
+				continue;
+			}
+			Object value = entry.getValue() == null ? null
+					: OclValues.toEcore(entry.getValue(), feature.getEType());
+			List<EObject> holders = extentManager.instancesWith(targetModel, eClass, feature, value);
+			if (fewest == null || holders.size() < fewest.size()) {
+				fewest = holders;
+			}
+		}
+		for (Map.Entry<EStructuralFeature, EObject> entry : owners.entrySet()) {
+			EObject owner = entry.getValue();
+			EStructuralFeature feature = owner.eClass().getEStructuralFeature(entry.getKey().getName());
+			if (feature == null || feature.isMany()) {
+				continue;
+			}
+			// the owner holds one object there, and that one is the only candidate
+			List<EObject> held = owner.eGet(feature) instanceof EObject one ? List.of(one) : List.of();
+			if (fewest == null || held.size() < fewest.size()) {
+				fewest = held;
+			}
+		}
+		return fewest != null ? fewest : extentManager.allInstances(targetModel, eClass);
 	}
 
 	private Object keyUndetermined(EClass eClass, EStructuralFeature part) {

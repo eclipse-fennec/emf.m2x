@@ -16,6 +16,7 @@ Fennec QVT-R is a lightweight, spec-compliant QVT Relations v1.3 transformation 
 10. [Hybrid QVT-R / QVT-O](#10-hybrid-qvt-r--qvt-o)
 11. [Error Handling](#11-error-handling)
 12. [Tracing](#12-tracing)
+13. [What a Run Costs](#13-what-a-run-costs)
 
 ---
 
@@ -1397,6 +1398,42 @@ top relation ClassToTable {
 ### 12.3 Current Limitations
 
 The trace is **implicit and internal** — there is no public API to read trace records after execution. The trace model is an implementation detail of the engine (D38). Future phases may expose trace access for debugging and incremental execution.
+
+---
+
+## 13. What a Run Costs
+
+A run grows with the model: twice the objects take about twice the time. A copy of 800 classes
+holding 8 000 annotations, joined by a `when` call, takes well under a second.
+
+The engine keeps an index of the instances of each extent for the length of the run, so a
+relation is matched against the objects that can match rather than against every instance of the
+type. Two things make it find them:
+
+- **The properties a template fixes.** Where a domain says a single-valued property is a value
+  the run already knows — `enforce domain target t : EAnnotation { source = an, eModelElement =
+  tc };` with `an` and `tc` bound by the source domain and the `when` clause — the engine looks
+  the objects up by the property that tells them apart best. A template that fixes nothing is
+  matched against every instance, as it must be.
+- **Keys.** `key Table {name};` says what identifies a `Table`, and find-or-create looks the
+  table up by its name instead of searching the target model (§7.4).
+
+What this asks of a transformation:
+
+- Give an enforced domain something to match on — a key, or a property bound to a variable. A
+  domain whose template is only `t : Table {}` can match any table, and the engine has to look
+  at all of them.
+- A `where` clause or a template `where` filters what was matched; it does not narrow what is
+  searched. A property equation does both, so prefer `{ name = n }` to a `where` that compares
+  the name.
+- The index follows what a transformation does to the model. A blackbox or an `implementedby`
+  operation that changes the target model behind the engine's back is noticed where it adds a
+  root or writes a property; anything else it does is better done by returning the objects to
+  the engine.
+
+The engine itself holds this: `QvtrScalingTest` counts the work of a run of two sizes and fails
+if it grows faster than the model, and `QvtrPerformanceBenchmarkTest` (run with
+`./gradlew :org.eclipse.fennec.m2x.qvtd.tests:benchmarkTest`) prints the seconds.
 
 ---
 

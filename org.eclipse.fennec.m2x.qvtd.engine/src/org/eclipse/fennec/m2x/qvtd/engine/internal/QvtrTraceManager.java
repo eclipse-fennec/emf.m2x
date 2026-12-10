@@ -69,7 +69,59 @@ public class QvtrTraceManager {
 		}
 	}
 
-	private final Map<String, List<TraceRecord>> tracesByRelation = new HashMap<>();
+	/**
+	 * The records of one relation, and an index of them by the value bound at each root
+	 * variable (#446).
+	 *
+	 * <p>A when call asks for the records that bind the arguments it has: {@code
+	 * ClassToClass(sc, tc)} of a bound {@code sc} and a free {@code tc}. Without the index that
+	 * is every record of the relation tested one by one, once per binding of the caller, which
+	 * is a run that grows with the square of the model. With it, the records that bind {@code
+	 * sc} to that one object are all that is read.
+	 */
+	private static final class RelationTraces {
+
+		private final List<TraceRecord> records = new ArrayList<>();
+
+		/** Per root variable position, the records by the value bound there; null is a value. */
+		private final List<Map<Object, List<TraceRecord>>> byPosition = new ArrayList<>();
+
+		void add(TraceRecord record, List<String> rootVarNames) {
+			records.add(record);
+			while (byPosition.size() < rootVarNames.size()) {
+				byPosition.add(new HashMap<>());
+			}
+			for (int i = 0; i < rootVarNames.size(); i++) {
+				Object value = record.bindings().get(rootVarNames.get(i));
+				byPosition.get(i).computeIfAbsent(value, v -> new ArrayList<>()).add(record);
+			}
+		}
+
+		/**
+		 * The records worth testing for these arguments: those of the bound position with the
+		 * fewest, or all of them where every argument is a wildcard. Each keeps the order the
+		 * records were added in, so the first match is the first one recorded.
+		 */
+		List<TraceRecord> candidates(List<Object> arguments) {
+			List<TraceRecord> fewest = records;
+			int positions = Math.min(byPosition.size(), arguments.size());
+			for (int i = 0; i < positions; i++) {
+				if (arguments.get(i) == null) {
+					continue; // a wildcard says nothing about which records can match
+				}
+				List<TraceRecord> bucket = byPosition.get(i).get(arguments.get(i));
+				if (bucket == null) {
+					return List.of();
+				}
+				if (bucket.size() < fewest.size()) {
+					fewest = bucket;
+				}
+			}
+			return fewest;
+		}
+	}
+
+	private final Map<String, RelationTraces> tracesByRelation = new HashMap<>();
 	/**
 	 * Every record once: a relation that runs again for a binding it already holds for adds
 	 * nothing, which is how the evaluator sees that a cycle of relations has reached its
@@ -106,7 +158,7 @@ public class QvtrTraceManager {
 	 */
 	public boolean record(Relation relation, Map<String, Object> bindings) {
 		String key = relation.getName();
-		List<TraceRecord> traces = tracesByRelation.computeIfAbsent(key, k -> new ArrayList<>());
+		RelationTraces traces = tracesByRelation.computeIfAbsent(key, k -> new RelationTraces());
 		TraceRecord record = new TraceRecord(relation, bindings);
 		if (known.contains(record)) {
 			return true;
@@ -114,13 +166,13 @@ public class QvtrTraceManager {
 		if (recorded >= maxTraceRecords) {
 			return false;
 		}
-		int size = traces.size();
+		int size = traces.records.size();
 		if (size == TRACE_WARN_THRESHOLD) {
 			LOG.log(Level.WARNING,
 					"Relation ''{0}'' has accumulated {1} trace records — possible memory issue",
 					new Object[]{key, size});
 		}
-		traces.add(record);
+		traces.add(record, collectRootVarNames(relation));
 		known.add(record);
 		recorded++;
 		return true;
@@ -152,16 +204,17 @@ public class QvtrTraceManager {
 	 * @return matching trace records, or empty list if none found
 	 */
 	public List<TraceRecord> lookup(Relation relation, List<Object> arguments) {
-		List<TraceRecord> traces = tracesByRelation.get(relation.getName());
-		if (traces == null || traces.isEmpty()) {
+		RelationTraces traces = tracesByRelation.get(relation.getName());
+		if (traces == null || traces.records.isEmpty()) {
 			return List.of();
 		}
 
 		// Collect root variable names in domain order
 		List<String> rootVarNames = collectRootVarNames(relation);
 
+		// Only the records that bind an argument the call does are tested (#446)
 		List<TraceRecord> matches = new ArrayList<>();
-		for (TraceRecord record : traces) {
+		for (TraceRecord record : traces.candidates(arguments)) {
 			if (matchesArguments(record, rootVarNames, arguments)) {
 				matches.add(record);
 			}
@@ -219,7 +272,7 @@ public class QvtrTraceManager {
 	 */
 	public List<TraceRecord> records() {
 		List<TraceRecord> all = new ArrayList<>();
-		tracesByRelation.values().forEach(all::addAll);
+		tracesByRelation.values().forEach(traces -> all.addAll(traces.records));
 		return all;
 	}
 

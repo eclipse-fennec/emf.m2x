@@ -154,7 +154,7 @@ metamodels are recorded as for every language (QVT-O architecture §4.w).
 | `QvtrOclCallback` | Functional interface: breaks circular deps between helpers and evaluator |
 | `QvtrPatternMatcher` | Pattern matching: object/collection templates, variable binding |
 | `QvtrEvalEnvironment` | Variable scope stack (push/pop) |
-| `QvtrExtentManager` | Model extent management: typed model → extent mapping, `allInstances()` |
+| `QvtrExtentManager` | Model extent management: typed model → extent mapping, `allInstances()`, the instance index of a run (#446) |
 | `QvtrTraceManager` | Implicit trace: `TraceRecord(relation, bindings)`, trace lookup for `RelationCallExp` |
 
 ### 5.2 Execution Flow
@@ -303,6 +303,40 @@ Extracted into `QvtrQueryEvaluator` for testability.
   of a cycle.
 - `RelationCallExp` in **where-clause** → invokes non-top relation with pre-bindings
 
+### 5.6.1 What a run costs (#446)
+
+A relation is matched once per binding, and each match used to read the whole extent and try
+every instance of the type: with twice the model, twice as many bindings each costing twice as
+much, so a run grew with the *square* of the model. Three indexes make it grow with the model.
+
+| Index | Where | What it answers |
+|-------|-------|-----------------|
+| Instances by class, and by the value of a feature | `QvtrExtentManager.ExtentIndex` | the instances of `EClass` in an extent; those whose single-valued `f` holds `v` |
+| Trace records by their root arguments | `QvtrTraceManager.RelationTraces` | the records of a relation whose bound arguments are these |
+| Trace records by the objects they bind | `QvtrEvaluator.tracesByObject` | the records that can hold for a binding, in the deletion pass (§7.10.2) |
+
+- The instance index is per extent and held for the run. An `EContentAdapter` keeps it current:
+  an object added to a container is indexed, a value written moves the object to the bucket of
+  its new value, and anything else the index cannot follow (a removal, a container replaced)
+  drops what it holds, so the next question reads the extent again. `invalidate(extent)` does
+  the same where the engine itself takes an object out, and `close()` detaches the adapters at
+  the end of the run.
+- A domain is matched against the instances that *can* match: where its template says a
+  single-valued property is a variable the bindings already bind — `t : EAnnotation { source =
+  an, eModelElement = tc }` — the index answers with the objects holding that value, and the
+  property that tells them apart best (one object, not one in ten) is the one asked. The
+  template is then matched against each of those, as before: the index narrows the candidates,
+  it never decides a match.
+- `QvtrEnforcer.findByKey` asks the same index for the objects a key names (§7.4), so
+  find-or-create no longer scans the target model per binding.
+- In-place runs (#353) ask the index of the source snapshot while sources are matched, which is
+  the extent the scan read.
+
+`QvtrScalingTest` holds this shape: it counts how often a run reads a whole extent and how often
+it reads a property of a model object, and fails if either grows faster than the model.
+`QvtrPerformanceBenchmarkTest` (`@Tag("benchmark")`) measures the same transformations in
+seconds.
+
 ### 5.7 OCL Integration (D36)
 
 - Engine delegates OCL evaluation to `OclEngine.evaluate(expr, ctx)` via composition
@@ -389,6 +423,8 @@ Violations are reported as `QvtdParseException` with `Resource.Diagnostic` entri
 | `QvtrQueryEvaluatorTest` | Unit tests: query resolution, body/blackbox evaluation | 8 |
 | `QvtrBlackboxBridgeTest` | Unit tests: allow-list, blackbox delegation | 6 |
 | `QvtdConcreteSyntaxTest` | §7.13.2/§7.13.4: one accepted and one rejected form per production | 40 |
+| `QvtrInstanceIndexTest` | #446: the instances the index offers are the ones the model holds | 4 |
+| `QvtrScalingTest` | #446: the work of a run grows with the model, not with its square | 3 |
 | `QvtrDeprecatedEscapeTest` | OCL §9.4.1: the deprecated `_name` prefix as a second metamodel lookup | 10 |
 | `QvtdAbstractSyntaxMappingTest` | §7.13.7: the AST each construct maps to | 11 |
 | `QvtdCommentTest` | §7.13.3: comments, nested paragraph comments | 4 |
