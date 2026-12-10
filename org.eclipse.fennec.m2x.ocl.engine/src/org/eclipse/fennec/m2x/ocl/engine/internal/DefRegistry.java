@@ -14,9 +14,12 @@
  */
 package org.eclipse.fennec.m2x.ocl.engine.internal;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.eclipse.emf.ecore.EClassifier;
+import org.eclipse.emf.ecore.EOperation;
+import org.eclipse.emf.ecore.EParameter;
 import org.eclipse.fennec.m2x.model.ocl.OclExpression;
 
 /**
@@ -30,6 +33,32 @@ public final class DefRegistry {
 	 * Key for the def-property/operation registry: (classifier, featureName).
 	 */
 	public record DefKey(EClassifier classifier, String featureName) {}
+
+	/**
+	 * Key for the document-body registry: (classifier, operation name, parameter types). The
+	 * parameter types tell the overloads of one name and arity apart (OCL v2.4 §12.10, #460).
+	 */
+	public record BodyKey(EClassifier classifier, String operationName,
+			List<EClassifier> parameterTypes) {
+
+		public BodyKey {
+			parameterTypes = List.copyOf(parameterTypes);
+		}
+
+		/** The key of a {@code body:} for this operation of that classifier. */
+		public static BodyKey of(EClassifier classifier, EOperation operation) {
+			List<EClassifier> parameterTypes = new ArrayList<>();
+			for (EParameter parameter : operation.getEParameters()) {
+				parameterTypes.add(parameter.getEType());
+			}
+			return new BodyKey(classifier, operation.getName(), parameterTypes);
+		}
+
+		/** The same operation on another classifier, for the walk up the supertypes. */
+		public BodyKey on(EClassifier other) {
+			return new BodyKey(other, operationName, parameterTypes);
+		}
+	}
 
 	/**
 	 * Entry in the def-property registry. Holds the body expression, optional

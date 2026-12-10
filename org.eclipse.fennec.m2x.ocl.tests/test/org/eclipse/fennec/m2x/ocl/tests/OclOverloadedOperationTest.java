@@ -15,14 +15,17 @@
 package org.eclipse.fennec.m2x.ocl.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.emf.common.util.URI;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
+import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EOperation;
 import org.eclipse.emf.ecore.EParameter;
 import org.eclipse.emf.ecore.EPackage;
@@ -32,8 +35,10 @@ import org.eclipse.emf.ecore.impl.EPackageRegistryImpl;
 import org.eclipse.fennec.m2x.model.ocl.Constraint;
 import org.eclipse.fennec.m2x.model.ocl.OclExpression;
 import org.eclipse.fennec.m2x.model.ocl.OperationCallExp;
+import org.eclipse.fennec.m2x.ocl.api.CompleteOclContribution;
 import org.eclipse.fennec.m2x.ocl.api.OclContext;
 import org.eclipse.fennec.m2x.ocl.api.OclEngine;
+import org.eclipse.fennec.m2x.ocl.api.OclInvalid;
 import org.eclipse.fennec.m2x.ocl.api.OclParseException;
 import org.eclipse.fennec.m2x.ocl.engine.OclEngines;
 import org.eclipse.fennec.m2x.ocl.parser.OclParserSupport;
@@ -55,6 +60,7 @@ class OclOverloadedOperationTest {
 
 	private EClass gauge;
 	private EClass pickerClass;
+	private EPackage pkg;
 	private OclEngine engine;
 
 	@BeforeEach
@@ -74,7 +80,7 @@ class OclOverloadedOperationTest {
 		pickerClass.getEOperations().add(picker("pick", EcorePackage.Literals.EDOUBLE,
 				EcorePackage.Literals.EINT));
 
-		EPackage pkg = EcoreFactory.eINSTANCE.createEPackage();
+		pkg = EcoreFactory.eINSTANCE.createEPackage();
 		pkg.setName("overload");
 		pkg.setNsURI(NS);
 		pkg.setNsPrefix("overload");
@@ -179,10 +185,82 @@ class OclOverloadedOperationTest {
 	}
 
 	@Test
+	@DisplayName("#460: each overload's body answers the call that means it")
+	void eachOverloadHasItsOwnBody() throws OclParseException {
+		engine.loadDocument("""
+				package overload
+				context Picker::pick(x : Integer) : String
+				  body: 'by Integer'
+				context Picker::pick(x : Real) : Integer
+				  body: 42
+				endpackage
+				""");
+		EObject picker = pkg.getEFactoryInstance().create(pickerClass);
+
+		assertEquals("by Integer", engine.evaluate("self.pick(1)", OclContext.of(picker)));
+		assertEquals(42, engine.evaluate("self.pick(1.5)", OclContext.of(picker)));
+	}
+
+	@Test
+	@DisplayName("#460: a body answers the overload it declares and no other")
+	void aBodyAnswersTheOverloadItDeclares() throws OclParseException {
+		engine.loadDocument("""
+				package overload
+				context Picker::pick(x : Real) : Integer
+				  body: 42
+				endpackage
+				""");
+		EObject picker = pkg.getEFactoryInstance().create(pickerClass);
+
+		assertEquals(42, engine.evaluate("self.pick(1.5)", OclContext.of(picker)));
+		assertSame(OclInvalid.INSTANCE, engine.evaluate("self.pick(1)", OclContext.of(picker)),
+				"pick(Integer) has no body, and a dynamic class has no implementation either");
+	}
+
+	@Test
+	@DisplayName("#460: unregistering one overload's document leaves the other's body")
+	void unregisteringOneDocumentLeavesTheOtherBody() throws OclParseException {
+		CompleteOclContribution byInteger = contribution("mem:/integer.ocl", """
+				package overload
+				context Picker::pick(x : Integer) : String
+				  body: 'by Integer'
+				endpackage
+				""");
+		CompleteOclContribution byReal = contribution("mem:/real.ocl", """
+				package overload
+				context Picker::pick(x : Real) : Integer
+				  body: 42
+				endpackage
+				""");
+		engine.registerCompleteOclDocument(byInteger);
+		engine.registerCompleteOclDocument(byReal);
+
+		engine.unregisterCompleteOclDocument(byReal);
+
+		EObject picker = pkg.getEFactoryInstance().create(pickerClass);
+		assertEquals("by Integer", engine.evaluate("self.pick(1)", OclContext.of(picker)));
+	}
+
+	@Test
 	@DisplayName("#460: a single declaration still reports the argument that does not fit")
 	void aSingleDeclarationReportsTheArgument() {
 		OclParseException rejected = assertThrows(OclParseException.class,
 				() -> engine.parse("self.getEStructuralFeature(true)", EcorePackage.Literals.ECLASS));
 		assertTrue(rejected.getMessage().contains("getEStructuralFeature"), rejected.getMessage());
+	}
+
+	private static CompleteOclContribution contribution(String uri, String text) {
+		return new CompleteOclContribution() {
+
+			@Override
+			public URI getDocumentUri() {
+				return URI.createURI(uri);
+			}
+
+			@Override
+			public String getDocumentText() {
+				return text;
+			}
+		};
 	}
 }

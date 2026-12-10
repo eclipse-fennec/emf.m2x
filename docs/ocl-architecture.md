@@ -600,7 +600,9 @@ against the operation the call names; an argument of unknown type decides nothin
 declaration is kept. Where the source's type is known only at evaluation, the evaluator picks the
 same way from the argument values (`OclEvaluator.findOperation`), and hands them to `eInvoke` as
 the instance class of each parameter. A Complete OCL `context Type::op(x : String)` binds its
-`pre`, `post` and `body` to the operation with the parameters it declares.
+`pre`, `post` and `body` to the operation with the parameters it declares, and the registry the
+evaluator reads a body from is keyed by them as well (`DefRegistry.BodyKey`), so each overload
+keeps its own.
 
 **Declared and inferred.** A variable keeps the type it was declared with; a `let` without one is
 used with its initial value's type, but its `Variable.type` stays empty, so `specStrict` still

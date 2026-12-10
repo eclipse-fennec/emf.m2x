@@ -1687,7 +1687,8 @@ its iterator variable, which is then implicit: `Sequence{1,2,3}->iterate(acc : I
   of them (an `Integer` argument fits a `Real` parameter too, §11.5.1); where none fits, the
   parse error names the call and the candidates: `No operation pick(Boolean) on Picker;
   candidates: pick(Integer), pick(Real)`. An argument whose type is known only at evaluation
-  decides nothing, and the first declaration is kept.
+  decides nothing, and the first declaration is kept. In a Complete OCL document each overload
+  takes its own `body:`, written with the parameters that overload declares.
 - An unknown property is `invalid` with the ERROR `Unknown property 'x' on Person`; it used to
   throw out of `evaluate()` (#327).
 - `5.oclAsType(Real)` is `5.0`. `5.oclIsKindOf(UnlimitedNatural)` is `false`

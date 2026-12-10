@@ -138,7 +138,7 @@ public class OclEvaluator extends OclSwitch<Object> {
 	private PreStateSnapshot preStateSnapshot = PreStateSnapshot.EMPTY;
 	private Map<DefRegistry.DefKey, DefRegistry.DefEntry> defProperties = Map.of();
 	private Map<DefRegistry.DefKey, DefRegistry.DefEntry> deriveProperties = Map.of();
-	private Map<DefRegistry.DefKey, DefRegistry.DefEntry> documentBodies = Map.of();
+	private Map<DefRegistry.BodyKey, DefRegistry.DefEntry> documentBodies = Map.of();
 	private int depth;
 
 	/** Deadline for timeout enforcement (nanoseconds), or 0 if no timeout. */
@@ -214,7 +214,7 @@ public class OclEvaluator extends OclSwitch<Object> {
 	 * {@code eInvoke}, which for a dynamic class has nothing to answer with; {@code eInvoke}
 	 * itself stays the annotations' business (#204).
 	 */
-	public void setDocumentBodies(Map<DefRegistry.DefKey, DefRegistry.DefEntry> documentBodies) {
+	public void setDocumentBodies(Map<DefRegistry.BodyKey, DefRegistry.DefEntry> documentBodies) {
 		this.documentBodies = Objects.requireNonNull(documentBodies, "documentBodies must not be null");
 	}
 
@@ -663,7 +663,10 @@ public class OclEvaluator extends OclSwitch<Object> {
 		// A document's body: answers the call for OCL evaluation (#204) — checked before
 		// eInvoke, which for a dynamic class has no implementation to offer
 		if (!documentBodies.isEmpty() && source instanceof EObject bodyTarget) {
-			DefRegistry.DefEntry bodyEntry = lookupIn(documentBodies, bodyTarget.eClass(), opName);
+			EOperation called = exp.getReferredOperation() != null ? exp.getReferredOperation()
+					: findOperation(bodyTarget.eClass(), opName, args);
+			DefRegistry.DefEntry bodyEntry = called == null ? null
+					: lookupBody(bodyTarget.eClass(), called);
 			if (bodyEntry != null && bodyEntry.parameterNames().size() == args.length) {
 				Map<String, Object> arguments = new LinkedHashMap<>();
 				for (int i = 0; i < args.length; i++) {
@@ -2125,6 +2128,22 @@ public class OclEvaluator extends OclSwitch<Object> {
 	/** {@link #lookupDefProperty(EClass, String)} for the derive map. */
 	private DefRegistry.DefEntry lookupDeriveProperty(EClass eClass, String featureName) {
 		return lookupIn(deriveProperties, eClass, featureName);
+	}
+
+	/** The {@code body:} a document states for this operation, supertypes included. */
+	private DefRegistry.DefEntry lookupBody(EClass eClass, EOperation operation) {
+		DefRegistry.BodyKey key = DefRegistry.BodyKey.of(eClass, operation);
+		DefRegistry.DefEntry entry = documentBodies.get(key);
+		if (entry != null) {
+			return entry;
+		}
+		for (EClass superType : eClass.getEAllSuperTypes()) {
+			entry = documentBodies.get(key.on(superType));
+			if (entry != null) {
+				return entry;
+			}
+		}
+		return null;
 	}
 
 	/** Entry lookup by (classifier, name), supertypes included. */
