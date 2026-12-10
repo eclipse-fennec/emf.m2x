@@ -156,6 +156,36 @@ public final class OclTypeRules {
 		return false;
 	}
 
+	/**
+	 * Whether no value has both types, so that comparing them is a constant (§8.2, #452): an
+	 * enumeration and a {@code String}, a {@code String} and an {@code Integer}.
+	 *
+	 * <p>Only a primitive type or an enumeration says that of itself. Two classes are left
+	 * alone: a class the model does not declare yet may specialize both. Two collections and
+	 * two maps are left alone as well — both may be the empty one.
+	 *
+	 * @param one one type, {@code null} if unknown
+	 * @param other the other, {@code null} if unknown
+	 * @return {@code true} where both types are known and no value is of both
+	 */
+	public static boolean shareNoValue(EClassifier one, EClassifier other) {
+		EClassifier a = normalize(one);
+		EClassifier b = normalize(other);
+		if (a == null || b == null || conformsTo(a, b) || conformsTo(b, a)) {
+			return false;
+		}
+		if (a instanceof CollectionType && b instanceof CollectionType
+				|| a instanceof MapType && b instanceof MapType) {
+			return false;
+		}
+		return isClosed(a) || isClosed(b);
+	}
+
+	/** Whether the type's values are the ones it declares, so that nothing else can be one. */
+	private static boolean isClosed(EClassifier type) {
+		return type instanceof PrimitiveType || type instanceof EEnum;
+	}
+
 	private static boolean primitiveConforms(String actual, String expected) {
 		return switch (actual) {
 			// §11.5.4: UnlimitedNatural conforms to Integer, and Integer to Real

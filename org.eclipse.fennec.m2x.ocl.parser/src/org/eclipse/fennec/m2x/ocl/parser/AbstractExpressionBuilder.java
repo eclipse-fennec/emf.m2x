@@ -83,6 +83,7 @@ import org.eclipse.fennec.m2x.model.ocl.VariableExp;
 import org.eclipse.fennec.m2x.ocl.api.OclStandardLibrary;
 import org.eclipse.fennec.m2x.ocl.api.ParseDiagnostic;
 import org.eclipse.fennec.m2x.ocl.api.ParseDiagnostics;
+import org.eclipse.fennec.m2x.ocl.parser.typing.OclDisjointComparison;
 import org.eclipse.fennec.m2x.ocl.parser.typing.OclLibrarySignatures;
 import org.eclipse.fennec.m2x.ocl.parser.typing.OclTypeRules;
 
@@ -219,6 +220,16 @@ public class AbstractExpressionBuilder {
 		} else {
 			diagnostics.addError(message, start[0], start[1]);
 		}
+	}
+
+	/** Reports a warning at the node, or at this builder's cursor where it has no position. */
+	private void addWarning(String message, EObject at) {
+		if (warningSink == null) {
+			return;
+		}
+		int[] start = at != null ? nodeStarts.get(at) : null;
+		warningSink.accept(start == null ? diagnostics.at(message)
+				: new ParseDiagnostic(message, start[0], start[1]));
 	}
 
 	/** Where each node the host built begins, line and column, for placing a type error (#378). */
@@ -366,6 +377,19 @@ public class AbstractExpressionBuilder {
 	 */
 	public void setDiagnosticSink(Consumer<Resource.Diagnostic> sink) {
 		this.diagnosticSink = Objects.requireNonNull(sink, "sink must not be null");
+	}
+
+	/** Where warnings go; {@code null} drops them, for a host that carries none (#440). */
+	private Consumer<Resource.Diagnostic> warningSink;
+
+	/**
+	 * Says where the warnings of this builder go — what it finds worth saying without rejecting
+	 * the unit, such as a comparison of two types that share no value (#452).
+	 *
+	 * @param sink receives each warning, positioned at the node it is about
+	 */
+	public void setWarningSink(Consumer<Resource.Diagnostic> sink) {
+		this.warningSink = Objects.requireNonNull(sink, "sink must not be null");
 	}
 
 	/** Where deprecated-escape warnings go; {@code null} leaves the second lookup off. */
@@ -1722,6 +1746,10 @@ public class AbstractExpressionBuilder {
 			}
 		}
 		typeOperationCall(exp);
+		String disjoint = OclDisjointComparison.messageFor(exp);
+		if (disjoint != null) {
+			addWarning(disjoint, exp.getOwnedArguments().get(0));
+		}
 	}
 
 	/**

@@ -451,6 +451,7 @@ class QvtrUnitBuilder extends QvtRBaseVisitor<Object> {
 		// Create expression builder with EObject as context type
 		expressionBuilder = new QvtrExpressionBuilder(
 				EcorePackage.Literals.EOBJECT, packageRegistry);
+		expressionBuilder.support.setWarningSink(warnings::add);
 		// §9.4.1's second lookup, and where its warning goes (#439)
 		expressionBuilder.support.setDeprecatedEscapeSink(warnings::add);
 		baseEnvironment = expressionBuilder.env();

@@ -1689,6 +1689,17 @@ its iterator variable, which is then implicit: `Sequence{1,2,3}->iterate(acc : I
   candidates: pick(Integer), pick(Real)`. An argument whose type is known only at evaluation
   decides nothing, and the first declaration is kept. In a Complete OCL document each overload
   takes its own `body:`, written with the parameters that overload declares.
+- `=` and `<>` are defined on `OclAny` and are false between instances of different data types
+  (§11.3.1), so comparing two types that share no value is legal and its result a constant — and
+  `validate` reports it as a WARNING (#452): `self.status = 'SENIOR'` is `'=' compares
+  company::Status with String; the two types share no value, the result is always false. Did you
+  mean Status::SENIOR?`. `includes`, `excludes`, `count` and `indexOf` with a value the collection
+  cannot hold are warned about the same way; `indexOf` is then always `invalid`, its precondition
+  being `self->includes(obj)` (§11.7.3, §11.7.5). `excludesAll` of such a collection is always
+  true, `includesAll` always false where the argument is a literal holding at least one item —
+  `c2->forAll(elem | self->includes(elem))` is true of an empty `c2` (§11.7.1). Two classes are left alone — a class
+  may have a subclass that is also the other's — and so are two collections, which may both be
+  empty.
 - An unknown property is `invalid` with the ERROR `Unknown property 'x' on Person`; it used to
   throw out of `evaluate()` (#327).
 - `5.oclAsType(Real)` is `5.0`. `5.oclIsKindOf(UnlimitedNatural)` is `false`

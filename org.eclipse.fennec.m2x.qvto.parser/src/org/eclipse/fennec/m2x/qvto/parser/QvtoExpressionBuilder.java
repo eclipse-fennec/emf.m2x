@@ -409,6 +409,7 @@ class QvtoExpressionBuilder extends QvtOBaseVisitor<Object> {
 		this.packageRegistry = packageRegistry;
 		this.support = new AbstractExpressionBuilder(EcorePackage.Literals.EOBJECT, packageRegistry);
 		support.setDiagnosticSink(diagnostics::add);
+		support.setWarningSink(warnings::add);
 		support.setVariableLookup(name -> this.environment.lookup(name).isPresent());
 		// §8.4.5(2): an element or a collection may stand as a condition
 		support.setImplicitConditions(true);
