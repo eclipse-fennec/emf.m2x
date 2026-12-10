@@ -61,7 +61,7 @@ public final class OclLruExpressionCache implements OclExpressionCache {
 
 	private final int maxSize;
 	private final int maxFailures;
-	private final Map<String, OclExpression> cache;
+	private final Map<String, Parsed> cache;
 	private final Map<String, Failed> failures;
 	private final AtomicLong hits = new AtomicLong();
 	private final AtomicLong misses = new AtomicLong();
@@ -146,8 +146,8 @@ public final class OclLruExpressionCache implements OclExpressionCache {
 		String cacheKey = cacheKey(key);
 		OclParseResult result;
 		synchronized (cache) {
-			OclExpression parsed = cache.get(cacheKey);
-			result = parsed != null ? new Parsed(parsed) : failures.get(cacheKey);
+			Parsed parsed = cache.get(cacheKey);
+			result = parsed != null ? parsed : failures.get(cacheKey);
 		}
 		if (result != null) {
 			hits.incrementAndGet();
@@ -165,7 +165,9 @@ public final class OclLruExpressionCache implements OclExpressionCache {
 			switch (result) {
 				case Parsed parsed -> {
 					failures.remove(cacheKey);
-					cache.put(cacheKey, parsed.expression());
+					// the whole result, warnings and all: what the parse said about the text
+					// is as true of the next caller as of the one that filled the cache (#440)
+					cache.put(cacheKey, parsed);
 				}
 				case Failed failed -> {
 					cache.remove(cacheKey);

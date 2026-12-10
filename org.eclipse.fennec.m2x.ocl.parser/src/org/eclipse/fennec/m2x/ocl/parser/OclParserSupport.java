@@ -14,6 +14,7 @@
  */
 package org.eclipse.fennec.m2x.ocl.parser;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,6 +30,8 @@ import org.eclipse.fennec.m2x.model.ocl.Constraint;
 import org.eclipse.fennec.m2x.model.ocl.OclExpression;
 import org.eclipse.fennec.m2x.ocl.api.OclExpressionParser;
 import org.eclipse.fennec.m2x.ocl.api.OclParseException;
+import org.eclipse.fennec.m2x.ocl.api.OclParsedDocument;
+import org.eclipse.fennec.m2x.ocl.api.OclParsedExpression;
 import org.eclipse.fennec.m2x.ocl.parser.typing.OclLibrarySignatures;
 import org.eclipse.fennec.m2x.ocl.parser.typing.OclTypeChecker;
 
@@ -141,6 +144,19 @@ public class OclParserSupport implements OclExpressionParser {
 	@Override
 	public OclExpression parse(String expression, EClassifier contextType, Map<String, EClassifier> variables)
 			throws OclParseException {
+		return parseWithDiagnostics(expression, contextType, variables).expression();
+	}
+
+	/**
+	 * Parses an expression and answers with the warnings of the parse (#440).
+	 *
+	 * <p>The same parse as {@link #parse(String, EClassifier, Map)}, which is this one with
+	 * the warnings dropped: what the parser notices is noticed either way, and whether it is
+	 * reported is the caller's to decide.
+	 */
+	@Override
+	public OclParsedExpression parseWithDiagnostics(String expression, EClassifier contextType,
+			Map<String, EClassifier> variables) throws OclParseException {
 		requireWithinLimit(expression);
 		try {
 			OclParser parser = createParser(expression);
@@ -151,10 +167,13 @@ public class OclParserSupport implements OclExpressionParser {
 			checkErrors(errorListener, expression);
 
 			OclAstBuilder builder = new OclAstBuilder(contextType, packageRegistry, strictPropertyResolution);
+			List<Resource.Diagnostic> warnings = new ArrayList<>();
+			builder.support.setWarningSink(warnings::add);
+			builder.support.setDeprecatedEscapeSink(warnings::add);
 			variables.forEach(builder.support::declareVariable);
 			OclExpression result = builder.visitExpressionEntry(tree);
 			checkResolutionErrors(builder.support.getDiagnostics());
-			return result;
+			return new OclParsedExpression(result, warnings);
 		} catch (OclParseException alreadyReported) {
 			throw alreadyReported;
 		} catch (RuntimeException | StackOverflowError failure) {
@@ -201,7 +220,22 @@ public class OclParserSupport implements OclExpressionParser {
 		return parseDocument(oclDocument, resourceSet.getPackageRegistry());
 	}
 
+	/**
+	 * Parses a document and answers with the warnings of the parse (#440).
+	 */
+	@Override
+	public OclParsedDocument parseDocumentWithDiagnostics(String oclDocument, ResourceSet resourceSet)
+			throws OclParseException {
+		return parseDocumentWithDiagnostics(oclDocument,
+				resourceSet == null ? packageRegistry : resourceSet.getPackageRegistry());
+	}
+
 	private List<Constraint> parseDocument(String oclDocument, EPackage.Registry registry)
+			throws OclParseException {
+		return parseDocumentWithDiagnostics(oclDocument, registry).constraints();
+	}
+
+	private OclParsedDocument parseDocumentWithDiagnostics(String oclDocument, EPackage.Registry registry)
 			throws OclParseException {
 		requireWithinLimit(oclDocument);
 		try {
@@ -214,9 +248,11 @@ public class OclParserSupport implements OclExpressionParser {
 
 			OclDocumentBuilder builder = new OclDocumentBuilder(registry);
 			builder.setStrictPropertyResolution(strictPropertyResolution);
+			List<Resource.Diagnostic> warnings = new ArrayList<>();
+			builder.setWarningSink(warnings::add);
 			List<Constraint> result = builder.buildDocument(tree);
 			checkResolutionErrors(builder.getDiagnostics());
-			return result;
+			return new OclParsedDocument(result, warnings);
 		} catch (OclParseException alreadyReported) {
 			throw alreadyReported;
 		} catch (RuntimeException | StackOverflowError failure) {

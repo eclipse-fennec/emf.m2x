@@ -68,6 +68,8 @@ import org.eclipse.fennec.m2x.ocl.api.OclOperation;
 import org.eclipse.fennec.m2x.ocl.api.OclOperationProvider;
 import org.eclipse.fennec.m2x.ocl.api.OclParseException;
 import org.eclipse.fennec.m2x.ocl.api.OclParseResult;
+import org.eclipse.fennec.m2x.ocl.api.OclParsedDocument;
+import org.eclipse.fennec.m2x.ocl.api.OclParsedExpression;
 import org.eclipse.fennec.m2x.ocl.api.OclResult;
 import org.eclipse.fennec.m2x.ocl.api.OclStandardLibrary;
 import org.eclipse.fennec.m2x.ocl.engine.internal.DefRegistry.BodyKey;
@@ -174,6 +176,18 @@ public class OclEngineImpl implements OclDelegateSupport {
 	@Override
 	public OclExpression parse(String expression, EClassifier contextType, Map<String, EClassifier> variables)
 			throws OclParseException {
+		return parseWithDiagnostics(expression, contextType, variables).expression();
+	}
+
+	@Override
+	public OclParsedExpression parseWithDiagnostics(String expression, EClassifier contextType)
+			throws OclParseException {
+		return parseWithDiagnostics(expression, contextType, Map.of());
+	}
+
+	@Override
+	public OclParsedExpression parseWithDiagnostics(String expression, EClassifier contextType,
+			Map<String, EClassifier> variables) throws OclParseException {
 		Objects.requireNonNull(variables, "variables must not be null");
 		if (expressionCache == null || contextType == null) {
 			return parseUncached(expression, contextType, variables);
@@ -182,13 +196,16 @@ public class OclEngineImpl implements OclDelegateSupport {
 		Optional<OclParseResult> cached = expressionCache.lookup(key);
 		if (cached.isPresent()) {
 			return switch (cached.get()) {
-				case OclParseResult.Parsed parsed -> parsed.expression();
+				// the warnings are of the text, not of the call, so the parse that filled the
+				// cache speaks for every later one (#440)
+				case OclParseResult.Parsed parsed ->
+					new OclParsedExpression(parsed.expression(), parsed.warnings());
 				case OclParseResult.Failed failed -> throw failed.toException();
 			};
 		}
 		try {
-			OclExpression parsed = parseUncached(expression, contextType, variables);
-			expressionCache.store(key, new OclParseResult.Parsed(parsed));
+			OclParsedExpression parsed = parseUncached(expression, contextType, variables);
+			expressionCache.store(key, new OclParseResult.Parsed(parsed.expression(), parsed.warnings()));
 			return parsed;
 		} catch (OclParseException e) {
 			expressionCache.store(key, OclParseResult.Failed.of(e));
@@ -196,10 +213,9 @@ public class OclEngineImpl implements OclDelegateSupport {
 		}
 	}
 
-	private OclExpression parseUncached(String expression, EClassifier contextType,
+	private OclParsedExpression parseUncached(String expression, EClassifier contextType,
 			Map<String, EClassifier> variables) throws OclParseException {
-		return variables.isEmpty() ? parser.parse(expression, contextType)
-				: parser.parse(expression, contextType, variables);
+		return parser.parseWithDiagnostics(expression, contextType, variables);
 	}
 
 	@Override
@@ -211,6 +227,18 @@ public class OclEngineImpl implements OclDelegateSupport {
 	public List<Constraint> parseDocument(String oclDocument, ResourceSet resourceSet)
 			throws OclParseException {
 		return parser.parseDocument(oclDocument, resourceSet);
+	}
+
+	@Override
+	public OclParsedDocument parseDocumentWithDiagnostics(String oclDocument) throws OclParseException {
+		return parser.parseDocumentWithDiagnostics(oclDocument, null);
+	}
+
+	@Override
+	public OclParsedDocument parseDocumentWithDiagnostics(String oclDocument, ResourceSet resourceSet)
+			throws OclParseException {
+		return parser.parseDocumentWithDiagnostics(oclDocument,
+				Objects.requireNonNull(resourceSet, "resourceSet must not be null"));
 	}
 
 	@Override

@@ -37,14 +37,27 @@ public sealed interface OclParseResult {
 	 * A successful parse.
 	 *
 	 * @param expression the parsed AST
+	 * @param warnings what the parse noticed about the text without rejecting it, so that an
+	 *        expression the cache answers is reported the same way as the one that filled it
+	 *        (#440)
 	 */
-	record Parsed(OclExpression expression) implements OclParseResult {
+	record Parsed(OclExpression expression, List<Resource.Diagnostic> warnings) implements OclParseResult {
 
 		/**
-		 * Validates the AST.
+		 * Validates the AST and takes a copy of the warnings.
 		 */
 		public Parsed {
 			Objects.requireNonNull(expression, "expression must not be null");
+			warnings = List.copyOf(Objects.requireNonNull(warnings, "warnings must not be null"));
+		}
+
+		/**
+		 * A parse with nothing to say about the text beyond the AST.
+		 *
+		 * @param expression the parsed AST
+		 */
+		public Parsed(OclExpression expression) {
+			this(expression, List.of());
 		}
 	}
 

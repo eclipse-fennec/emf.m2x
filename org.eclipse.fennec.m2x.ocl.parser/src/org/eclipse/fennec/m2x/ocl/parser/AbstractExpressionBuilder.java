@@ -400,8 +400,8 @@ public class AbstractExpressionBuilder {
 	 *
 	 * <p>Off until a host asks for it, because the lookup is a compatibility behaviour the spec
 	 * deprecates and OCL 3.0 removes, and because a warning the host cannot carry anywhere is
-	 * worse than none. QVT-O and M2T hand their parse warnings to a run of the unit; OCL has no
-	 * channel for them yet (#440).
+	 * worse than none. QVT-O, QVT-R and M2T hand their parse warnings to a run of the unit; OCL
+	 * answers with them from {@code parseWithDiagnostics} (#440).
 	 *
 	 * @param sink receives each warning, positioned at this builder's cursor
 	 */

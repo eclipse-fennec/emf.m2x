@@ -13,13 +13,13 @@
  * ******************************************************************
  */
 @org.osgi.annotation.bundle.Export
-@org.osgi.annotation.versioning.Version("1.0")
+@org.osgi.annotation.versioning.Version("1.1")
 @org.osgi.annotation.bundle.Capability(
 		namespace = "org.eclipse.fennec.m2x",
 		name = "ocl.parser",
 		attribute = {
 				"provider=eclipse-fennec",
 				"implementation=antlr4",
-				"version:Version=1.0"
+				"version:Version=1.1"
 		})
 package org.eclipse.fennec.m2x.ocl.parser;

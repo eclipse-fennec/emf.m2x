@@ -336,6 +336,9 @@ class OclAstBuilder extends OclBaseVisitor<Object> {
 			}
 			String propName = identifierText(propCtx.identifier());
 			boolean isPre = propCtx.isMarkedPre() != null;
+			// at the name, not at the expression it ends: what resolving it has to say — the
+			// property no type declares, the deprecated escape of §9.3 — is about the name
+			support.positionAt(propCtx.identifier());
 			return support.buildPropertyCall(source, propName, isSafe, isPre);
 		} else if (suffix instanceof OclParser.DotCallSuffixContext callCtx) {
 			if (callCtx.pathName() != null) {
