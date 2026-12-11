@@ -765,6 +765,10 @@ enforce domain rdbms t : Table {
 };
 ```
 
+**A value of null** says the property holds no value, in both modes: enforcing assigns nothing and leaves the property as it is, and a check accepts a target whose property is unset. That is how an optional value is written — `instanceClassName = maybe(c)`, a query that answers null where there is nothing to say — and the model the transformation produces then passes its own check.
+
+The question a check asks is EMF's `eIsSet`, not the value read back, because an unset property never reads as null: an `EBoolean` reads `false`, an `EInt` `0`, an attribute with a default literal that literal. By the same rule EMF cannot tell a value equal to the default from an unset one, so `abstract = null` holds for a class whose `abstract` is `false` and not for one whose `abstract` is `true`.
+
 **Many-valued properties.** A property template item of a many-valued property takes either a collection or one object:
 
 ```qvtr
