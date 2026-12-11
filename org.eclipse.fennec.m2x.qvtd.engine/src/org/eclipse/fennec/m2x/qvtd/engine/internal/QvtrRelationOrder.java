@@ -43,12 +43,17 @@ import org.eclipse.fennec.m2x.model.qvtrelation.RelationCallExp;
  * clauses — directly or through other relations they call — invoke it, because only those
  * record its traces.
  *
+ * <p>A relation overriding the called one records in its place (§7.11.1.4), so the call depends
+ * on it as well — for an abstract relation, which never runs itself, those are the only
+ * relations it can depend on (#447).
+ *
  * @author Data In Motion Consulting
  * @since 1.0
  */
 final class QvtrRelationOrder {
 
 	private final List<Relation> relations;
+	private final Map<Relation, List<Relation>> overriders;
 	private final Map<Relation, Set<Relation>> dependencies = new HashMap<>();
 	private final Map<Relation, Integer> index = new HashMap<>();
 	private final Map<Relation, Integer> lowLink = new HashMap<>();
@@ -56,15 +61,18 @@ final class QvtrRelationOrder {
 	private final Set<Relation> onStack = new HashSet<>();
 	private final List<List<Relation>> result = new ArrayList<>();
 
-	private QvtrRelationOrder(List<Relation> relations) {
+	private QvtrRelationOrder(List<Relation> relations, Map<Relation, List<Relation>> overriders) {
 		this.relations = relations;
+		this.overriders = overriders;
 		for (Relation relation : relations) {
 			Set<Relation> needed = new LinkedHashSet<>();
 			for (Relation called : calls(relation.getWhen())) {
-				if (relations.contains(called)) {
-					needed.add(called);
-				} else {
-					needed.addAll(invokersOf(called));
+				for (Relation recorder : recordersFor(called)) {
+					if (relations.contains(recorder)) {
+						needed.add(recorder);
+					} else {
+						needed.addAll(invokersOf(recorder));
+					}
 				}
 			}
 			dependencies.put(relation, needed);
@@ -72,15 +80,36 @@ final class QvtrRelationOrder {
 	}
 
 	/**
+	 * The relations whose traces answer a call of this one: itself, and the relations that
+	 * override it, transitively — they run in its place (§7.11.1.4, #447).
+	 */
+	private Set<Relation> recordersFor(Relation called) {
+		Set<Relation> recorders = new LinkedHashSet<>();
+		recorders.add(called);
+		Deque<Relation> pending = new ArrayDeque<>(List.of(called));
+		while (!pending.isEmpty()) {
+			for (Relation overriding : overriders.getOrDefault(pending.pop(), List.of())) {
+				if (recorders.add(overriding)) {
+					pending.push(overriding);
+				}
+			}
+		}
+		return recorders;
+	}
+
+	/**
 	 * The top relations in groups, each group after the groups it depends on. A group of one
 	 * relation that does not depend on itself runs once; any other group is a cycle.
 	 *
 	 * @param relations the top relations that run, in declaration order
+	 * @param overriders the relations overriding each relation
 	 * @return the groups in the order they run
 	 */
-	static List<List<Relation>> components(List<Relation> relations) {
+	static List<List<Relation>> components(List<Relation> relations,
+			Map<Relation, List<Relation>> overriders) {
 		Objects.requireNonNull(relations, "relations must not be null");
-		return new QvtrRelationOrder(relations).tarjan();
+		Objects.requireNonNull(overriders, "overriders must not be null");
+		return new QvtrRelationOrder(relations, overriders).tarjan();
 	}
 
 	/**
@@ -95,7 +124,21 @@ final class QvtrRelationOrder {
 			return true;
 		}
 		Relation only = component.get(0);
-		return calls(only.getWhen()).contains(only);
+		Set<Relation> called = calls(only.getWhen());
+		if (called.contains(only)) {
+			return true;
+		}
+		// A relation that calls one it overrides records what that call asks for (#447): it
+		// runs until it adds no trace, as any relation that depends on its own does
+		Object overridden = only.getOverrides();
+		Set<Relation> seen = new HashSet<>();
+		while (overridden instanceof Relation up && seen.add(up)) {
+			if (called.contains(up)) {
+				return true;
+			}
+			overridden = up.getOverrides();
+		}
+		return false;
 	}
 
 	/** The top relations whose where clauses invoke the relation, directly or transitively. */

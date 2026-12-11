@@ -266,7 +266,7 @@ public class QvtrEvaluator {
 	 * its when clause depends on, a cycle until it adds no trace (#349).
 	 */
 	private void runAll(List<Relation> topRelations) {
-		for (List<Relation> component : QvtrRelationOrder.components(topRelations)) {
+		for (List<Relation> component : QvtrRelationOrder.components(topRelations, overriders)) {
 			if (!QvtrRelationOrder.isCyclic(component)) {
 				runTopRelation(component.get(0));
 				continue;
@@ -713,6 +713,10 @@ public class QvtrEvaluator {
 	 * Evaluates a RelationCallExp in a when-clause by looking up the trace: the binding extended
 	 * by each matching trace entry. An argument the binding already holds selects the entries;
 	 * one it does not hold yet is bound from each of them (#349).
+	 *
+	 * <p>A relation overriding the called one ran in its place (§7.11.1.4), so its records
+	 * answer the call too; each is read under the root variables of the relation that recorded
+	 * it, which correspond to the called relation's by position (#447).
 	 */
 	private List<Map<String, Object>> evaluateWhenRelationCall(RelationCallExp relCall,
 			Map<String, Object> binding) {
@@ -731,9 +735,9 @@ public class QvtrEvaluator {
 			}
 		}
 
-		List<String> rootVarNames = QvtrTraceManager.collectRootVarNames(calledRelation);
 		List<Map<String, Object>> extended = new ArrayList<>();
-		for (QvtrTraceManager.TraceRecord match : traceManager.lookup(calledRelation, argValues)) {
+		for (QvtrTraceManager.TraceRecord match : traceManager.lookupHolding(calledRelation, argValues)) {
+			List<String> rootVarNames = traceManager.rootNames(match.relation());
 			Map<String, Object> next = new HashMap<>(binding);
 			for (int i = 0; i < Math.min(rootVarNames.size(), relCall.getArgument().size()); i++) {
 				if (relCall.getArgument().get(i) instanceof VariableExp varExp
