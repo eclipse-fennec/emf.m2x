@@ -229,13 +229,19 @@ public class QvtrEnforcer {
 	/**
 	 * Creates or finds an EObject by instantiating an ObjectTemplateExp pattern (§7.10.2).
 	 * Uses Key-based identity (§7.4) to find existing objects before creating new ones.
+	 *
+	 * <p>"Create objects (or select and modify if they already exist)" (§7.10.2): the root's
+	 * declared type has to be instantiable only where an object is created. A root another
+	 * domain bound, or one a key located, is the object to enforce whatever its template says
+	 * — an abstract type such as {@code ENamedElement} is what a relation over any element of
+	 * a model is written with (#449).
 	 */
 	public EObject enforceObjectTemplate(ObjectTemplateExp template,
 			Map<String, Object> bindings, TypedModel targetModel) {
 		EClass eClass = template.getReferredClass();
-		if (eClass == null || eClass.isAbstract() || eClass.isInterface()) {
+		if (eClass == null) {
 			diagnostics.add(new BasicDiagnostic(Diagnostic.ERROR, SOURCE_ID, 0,
-					"Cannot instantiate abstract class or interface: " + eClass, null));
+					"Cannot enforce a template that refers to no class", null));
 			return null;
 		}
 
@@ -264,7 +270,12 @@ public class QvtrEnforcer {
 			return found;
 		}
 
-		// Create new instance
+		// Create new instance — only here does the declared type have to be instantiable (#449)
+		if (eClass.isAbstract() || eClass.isInterface()) {
+			diagnostics.add(new BasicDiagnostic(Diagnostic.ERROR, SOURCE_ID, 0,
+					"Cannot instantiate abstract class or interface: " + eClass, null));
+			return null;
+		}
 		EObject fresh = EcoreUtil.create(eClass);
 		created.add(fresh);
 		if (bindVar != null) {

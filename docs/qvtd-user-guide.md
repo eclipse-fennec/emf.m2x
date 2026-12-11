@@ -592,7 +592,7 @@ The engine iterates all **top-level relations**:
 2. Matches the source domain patterns against the source extents
 3. For each match: checks the remaining when-predicates, enforces the target domain (find-or-create), records a trace entry, then evaluates the where-clause
 
-Enforcing makes the target model hold the relations: it creates, modifies and **deletes** (§7.1.2). After all relations ran, a target object that matches an enforced target pattern but that no source binding requires is deleted — for example, a `Schema Z` without a `Package Z` (§7.2.3), or a stale `Table` in a schema that still holds. Running the transformation again after a change in the source therefore gives what a fresh run gives (§7.6). Objects outside the target model are never deleted, and neither check-only runs nor runs towards a `checkonly` domain delete anything. `QvtdConfiguration.Builder.deleteUnmatched(false)` keeps everything the target model held, e.g. objects a user added by hand.
+Enforcing makes the target model hold the relations: it creates, modifies and **deletes** (§7.1.2). After all relations ran, a target object that matches an enforced target pattern but that no source binding requires is deleted — for example, a `Schema Z` without a `Package Z` (§7.2.3), or a stale `Table` in a schema that still holds. Running the transformation again after a change in the source therefore gives what a fresh run gives (§7.6). Objects outside the target model are never deleted, and neither check-only runs nor runs towards a `checkonly` domain delete anything. A run that reported an error deletes nothing either: it did not get to enforce everything, so what its trace does not hold is not thereby unrequired. `QvtdConfiguration.Builder.deleteUnmatched(false)` keeps everything the target model held, e.g. objects a user added by hand.
 
 Two relations that give the same single-valued property of the same object different values in one run clash (§7.10.2). This is an ERROR, and the first value stays. Values the object had before the run are modified, not a clash. A where predicate that reads only source variables and is false is an ERROR, and nothing is created for that binding.
 
@@ -795,6 +795,8 @@ key Table { schema, name };
 ```
 
 When enforcing a target domain, the engine first tries to find an existing object matching the key properties. If no match is found, a new object is created. Without a key, nothing identifies an existing object, and a new one is created; the old one is deleted if no binding requires it.
+
+An object is created only where none is there to enforce, so the root's declared type has to be instantiable only then. A root another domain bound, or one a key located, is the object enforced whatever its declared type is — which is what a relation written over any element of a model needs, its root typed `ENamedElement`, `EClassifier` or another abstract class. A root nothing bound and no key locates, typed with an abstract class, is an ERROR: there is nothing to create.
 
 - **Several keys:** a class may have several keys (§7.4). An object is found when one of them matches completely.
 - **Superclass keys:** a key of a superclass applies to its subclasses. The keys of the most specific class take precedence.

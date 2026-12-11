@@ -28,7 +28,9 @@ import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
+import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EReference;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.impl.EPackageRegistryImpl;
@@ -540,6 +542,114 @@ class QvtdEnforceSemanticsTest extends AbstractQvtdEngineTest {
 			QvtdModelExtent rdbms = QvtdModelExtent.of(rdbms("Schema", "A"), rdbms("Schema", "Z"));
 			enforce(keeping(), SCHEMAS, QvtdModelExtent.of(createPackage("A")), rdbms);
 			assertEquals(List.of("A", "Z"), names(rdbms));
+		}
+	}
+
+	@Nested
+	@DisplayName("#449: an enforced root another domain bound (§7.10.2)")
+	class BoundRoot {
+
+		/**
+		 * The relation of the issue: the name of a reference is stamped on the classifier it
+		 * points to. The classifier is bound by the checkonly domain, so enforcing has the
+		 * object it needs — "create objects (or select and modify if they already exist)"
+		 * (§7.10.2) — whatever the root's declared type is.
+		 */
+		private String stamp(String declaredType) {
+			return """
+					transformation T(pairs : ecore, target : ecore) {
+						top relation Stamp {
+							n : String;
+							checkonly domain pairs r : ecore::EReference { name = n, eType = t };
+							enforce domain target t : %s { instanceTypeName = n };
+						}
+					}
+					""".formatted(declaredType);
+		}
+
+		private EPackage targetPackage;
+		private EClass stampedClass;
+
+		/** A reference named {@code stamped} pointing at the class X of the target package. */
+		private QvtdExecutionResult run(String declaredType) throws QvtdParseException {
+			targetPackage = EcoreFactory.eINSTANCE.createEPackage();
+			targetPackage.setName("targetPackage");
+			stampedClass = EcoreFactory.eINSTANCE.createEClass();
+			stampedClass.setName("X");
+			targetPackage.getEClassifiers().add(stampedClass);
+
+			EClass holder = EcoreFactory.eINSTANCE.createEClass();
+			holder.setName("Holder");
+			EReference stamped = EcoreFactory.eINSTANCE.createEReference();
+			stamped.setName("stamped");
+			stamped.setEType(stampedClass);
+			holder.getEStructuralFeatures().add(stamped);
+
+			QvtdModelExtent pairs = QvtdModelExtent.of();
+			pairs.getContents().add(holder);
+			QvtdModelExtent target = QvtdModelExtent.of();
+			target.getContents().add(targetPackage);
+			return executeEnforce(stamp(declaredType), "target", Map.of("pairs", pairs, "target", target));
+		}
+
+		private void assertStamped(QvtdExecutionResult result) {
+			assertTrue(result.isSuccess(), "" + result.diagnostics());
+			assertEquals(List.of(), result.diagnostics(), "nothing to report");
+			assertEquals("stamped", stampedClass.getInstanceTypeName(), "the bound object was enforced");
+			assertEquals(List.<EClassifier>of(stampedClass), List.copyOf(targetPackage.getEClassifiers()),
+					"the one classifier of the package, where it was");
+		}
+
+		@Test
+		@DisplayName("a concrete declared type: the bound object is the one enforced")
+		void concreteDeclaredType_usesTheBoundObject() throws QvtdParseException {
+			assertStamped(run("ecore::EClass"));
+		}
+
+		@Test
+		@DisplayName("an abstract declared type: the bound object is the one enforced, none is created")
+		void abstractDeclaredType_usesTheBoundObject() throws QvtdParseException {
+			assertStamped(run("ecore::EClassifier"));
+		}
+
+		@Test
+		@DisplayName("a root nothing bound and an abstract declared type is still an error")
+		void abstractDeclaredType_unbound_isAnError() throws QvtdParseException {
+			String source = """
+					transformation T(pairs : ecore, target : ecore) {
+						top relation Make {
+							n : String;
+							checkonly domain pairs r : ecore::EReference { name = n };
+							enforce domain target c : ecore::EClassifier { instanceTypeName = n };
+						}
+					}
+					""";
+			EPackage pkg = EcoreFactory.eINSTANCE.createEPackage();
+			pkg.setName("targetPackage");
+			EClass present = EcoreFactory.eINSTANCE.createEClass();
+			present.setName("X");
+			pkg.getEClassifiers().add(present);
+
+			EClass holder = EcoreFactory.eINSTANCE.createEClass();
+			holder.setName("Holder");
+			EReference reference = EcoreFactory.eINSTANCE.createEReference();
+			reference.setName("stamped");
+			reference.setEType(present);
+			holder.getEStructuralFeatures().add(reference);
+
+			QvtdModelExtent pairs = QvtdModelExtent.of();
+			pairs.getContents().add(holder);
+			QvtdModelExtent target = QvtdModelExtent.of();
+			target.getContents().add(pkg);
+			QvtdExecutionResult result = executeEnforce(source, "target",
+					Map.of("pairs", pairs, "target", target));
+
+			assertFalse(result.isSuccess(), "nothing can be created for an abstract type: " + result.diagnostics());
+			assertTrue(result.diagnostics().stream().anyMatch(d -> d.getSeverity() == Diagnostic.ERROR
+					&& d.getMessage().contains("Cannot instantiate abstract class or interface")),
+					"" + result.diagnostics());
+			assertEquals(List.<EClassifier>of(present), List.copyOf(pkg.getEClassifiers()),
+					"a run that failed leaves the target as it found it");
 		}
 	}
 }
