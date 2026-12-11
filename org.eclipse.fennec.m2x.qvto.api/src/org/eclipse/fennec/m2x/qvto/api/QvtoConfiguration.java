@@ -248,7 +248,11 @@ public final class QvtoConfiguration {
 		EPackage.Registry base = builder.packageRegistry != null ? builder.packageRegistry
 				: builder.resourceSet != null ? builder.resourceSet.getPackageRegistry()
 						: EPackage.Registry.INSTANCE;
+		// The registry stays the delegate, so what is put into it later still answers, and its
+		// entries are copied in, so that a scan of this registry — what resolves a metamodel or
+		// a package qualifier by name — reads them too (#450)
 		EPackage.Registry local = new EPackageRegistryImpl(base);
+		local.putAll(base);
 		for (EPackage contributed : builder.contributedPackages) {
 			local.put(contributed.getNsURI(), contributed);
 		}

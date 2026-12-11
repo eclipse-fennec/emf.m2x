@@ -173,7 +173,7 @@ QvtdEngine engine = QvtdEngines.create(config);
 |--------|---------|-------------|
 | `resourceSet(resourceSet)` | — | Resource set whose package registry resolves the transformation's typed models |
 | `packageRegistry(registry)` | `EPackage.Registry.INSTANCE` | The registry itself; wins over `resourceSet` when both are set |
-| `registerPackage(ePackage)` | — | Contributes a metamodel that answers for its nsURI ahead of the registry — local to this configuration, nothing reaches the global registry |
+| `registerPackage(ePackage)` | — | Contributes a metamodel that answers for its nsURI ahead of the registry — local to this configuration, nothing reaches the global registry. Ahead of, not instead of: the registry's own packages stay reachable, by nsURI and by name |
 | `blackboxRegistry(registry)` | none | Registry for blackbox Java libraries (§9) |
 | `blackboxEnabled(boolean)` | `false` | Whether blackbox libraries are consulted at all |
 | `allowedBlackboxModules(Set)` | empty | Module names (`getModuleName()`) that may serve a blackbox operation; empty puts no restriction |

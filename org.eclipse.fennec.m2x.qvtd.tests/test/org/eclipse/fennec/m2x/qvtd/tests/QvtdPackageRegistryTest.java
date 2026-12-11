@@ -109,6 +109,20 @@ class QvtdPackageRegistryTest {
 	}
 
 	@Test
+	@DisplayName("#450: a contributed package does not hide the registry's from a typed model")
+	void contributedPackageDoesNotHideTheRegistry() throws QvtdParseException {
+		EPackage other = EcoreFactory.eINSTANCE.createEPackage();
+		other.setName("other");
+		other.setNsURI("http://example.org/m2x/qvtr-registry/other");
+		other.setNsPrefix("other");
+
+		QvtdEngine engine = engineWith(builder -> builder.packageRegistry(registry).registerPackage(other));
+
+		assertEquals(bookshelfPackage, usedPackage(engine.parse(TRANSFORMATION, "registryTest")),
+				"the typed model names a package of the registry, which is reached by its name");
+	}
+
+	@Test
 	@DisplayName("a resource set is enough — its package registry is used")
 	void resourceSetSuppliesTheRegistry() throws QvtdParseException {
 		ResourceSet resourceSet = new ResourceSetImpl();
