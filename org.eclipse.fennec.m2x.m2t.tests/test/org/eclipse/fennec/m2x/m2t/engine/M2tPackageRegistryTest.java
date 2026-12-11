@@ -133,6 +133,22 @@ class M2tPackageRegistryTest {
 	}
 
 	@Test
+	@DisplayName("#450: a contributed package does not hide the registry's from a module declaration")
+	void contributedPackageDoesNotHideTheRegistry() throws M2tParseException {
+		EPackage other = EcoreFactory.eINSTANCE.createEPackage();
+		other.setName("other");
+		other.setNsURI("http://example.org/m2x/m2t-registry/other");
+		other.setNsPrefix("other");
+
+		M2tEngine engine = engineWith(builder -> builder.packageRegistry(registry).registerPackage(other));
+
+		Module module = engine.parse(TEMPLATE.replace("_'" + NS_URI + "'", "_'bookshelf'"), "probe");
+
+		assertEquals(bookClass, declaredType(module, "main"),
+				"the module names a package of the registry by its name, which is reached by a scan");
+	}
+
+	@Test
 	@DisplayName("a resource set is enough — its package registry is used")
 	void resourceSetSuppliesTheRegistry() throws Exception {
 		ResourceSet resourceSet = new ResourceSetImpl();

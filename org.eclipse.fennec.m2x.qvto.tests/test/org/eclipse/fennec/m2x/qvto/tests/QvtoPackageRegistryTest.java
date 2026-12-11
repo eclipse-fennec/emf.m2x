@@ -38,6 +38,7 @@ import org.eclipse.fennec.m2x.qvto.engine.QvtoEngines;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -179,5 +180,105 @@ class QvtoPackageRegistryTest {
 				.flatMap(modelType -> modelType.getMetamodel().stream())
 				.findFirst()
 				.orElse(null);
+	}
+
+	@Nested
+	@DisplayName("#450: a contributed package beside a registry")
+	class Contributed {
+
+		/**
+		 * A type of the registry's metamodel, written with its package qualifier. The
+		 * contributed package "answers for its nsURI ahead of whatever registry applies" — ahead
+		 * of, not instead of, so what only the registry holds stays reachable.
+		 */
+		private String copy(String resultType) {
+			return """
+					modeltype E uses 'http://www.eclipse.org/emf/2002/Ecore';
+					modeltype LIB uses '%s';
+					transformation copyTest(in l : LIB, out o : E) {
+					    main() {
+					        l.objectsOfType(library::Book)->map toClass();
+					    }
+					    mapping library::Book::toClass() : %s {
+					        name := 'copied';
+					    }
+					}
+					""".formatted(NS_URI, resultType);
+		}
+
+		private EPackage.Registry ecoreOnly() {
+			EPackage.Registry ecore = new EPackageRegistryImpl();
+			ecore.put(EcorePackage.eNS_URI, EcorePackage.eINSTANCE);
+			return ecore;
+		}
+
+		private void assertParses(QvtoEngine engine, String source) throws QvtoParseException {
+			OperationalTransformation transformation = engine.parse(source, "copyTest");
+			assertNotNull(transformation);
+		}
+
+		@Test
+		@DisplayName("both metamodels in the registry: the qualified name resolves")
+		void qualifiedName_bothInTheRegistry() throws QvtoParseException {
+			EPackage.Registry both = ecoreOnly();
+			both.put(NS_URI, libraryPackage);
+
+			assertParses(engineWith(builder -> builder.packageRegistry(both)), copy("ecore::EClass"));
+		}
+
+		@Test
+		@DisplayName("one contributed, the other in the registry: the qualified name resolves")
+		void qualifiedName_oneContributed() throws QvtoParseException {
+			assertParses(engineWith(builder -> builder.packageRegistry(ecoreOnly())
+					.registerPackage(libraryPackage)), copy("ecore::EClass"));
+		}
+
+		@Test
+		@DisplayName("the same configuration, the name unqualified")
+		void unqualifiedName_oneContributed() throws QvtoParseException {
+			assertParses(engineWith(builder -> builder.packageRegistry(ecoreOnly())
+					.registerPackage(libraryPackage)), copy("EClass"));
+		}
+
+		/**
+		 * A package no {@code modeltype} declared: only the registry answers for it, and a
+		 * contributed package must not hide it — "ahead of whatever registry applies".
+		 */
+		private static final String UNDECLARED_QUALIFIER = """
+				modeltype LIB uses '%s';
+				transformation copyTest(in l : LIB, out o : LIB) {
+				    mapping library::Book::stamp() : library::Book {
+				        var held : ecore::EClass := null;
+				        title := 'copied';
+				    }
+				    main() {
+				        l.objectsOfType(library::Book)->map stamp();
+				    }
+				}
+				""".formatted(NS_URI);
+
+		@Test
+		@DisplayName("a package only the registry holds, qualified, with nothing contributed")
+		void undeclaredQualifier_registryOnly() throws QvtoParseException {
+			EPackage.Registry both = ecoreOnly();
+			both.put(NS_URI, libraryPackage);
+
+			assertParses(engineWith(builder -> builder.packageRegistry(both)), UNDECLARED_QUALIFIER);
+		}
+
+		@Test
+		@DisplayName("a package only the registry holds stays reachable beside a contributed one")
+		void undeclaredQualifier_oneContributed() throws QvtoParseException {
+			assertParses(engineWith(builder -> builder.packageRegistry(ecoreOnly())
+					.registerPackage(libraryPackage)), UNDECLARED_QUALIFIER);
+		}
+
+		@Test
+		@DisplayName("both contributed: the qualified name resolves")
+		void qualifiedName_bothContributed() throws QvtoParseException {
+			assertParses(engineWith(builder -> builder.packageRegistry(new EPackageRegistryImpl())
+					.registerPackage(libraryPackage).registerPackage(EcorePackage.eINSTANCE)),
+					copy("ecore::EClass"));
+		}
 	}
 }

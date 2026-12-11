@@ -197,7 +197,7 @@ QvtoEngine engine = QvtoEngines.create(qvtoConfig);
 |--------|-------------|
 | `resourceSet(resourceSet)` | Resource set whose package registry resolves `modeltype … uses '<nsURI>'` |
 | `packageRegistry(registry)` | The registry itself (default: `EPackage.Registry.INSTANCE`); wins over `resourceSet` when both are set |
-| `registerPackage(ePackage)` | Contributes a metamodel that answers for its nsURI ahead of the registry — local to this configuration, nothing reaches the global registry |
+| `registerPackage(ePackage)` | Contributes a metamodel that answers for its nsURI ahead of the registry — local to this configuration, nothing reaches the global registry. Ahead of, not instead of: the registry's own packages stay reachable, by nsURI and by name |
 | `blackboxRegistry(registry)` | Registry for blackbox Java libraries (default: none) |
 | `blackboxEnabled(boolean)` | Whether blackbox libraries are consulted at all (default: `false`) |
 | `allowedBlackboxModules(set)` | Qualified names that may be imported as a blackbox; empty puts no restriction (default: empty) |
