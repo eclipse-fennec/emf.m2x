@@ -45,6 +45,7 @@ import org.eclipse.fennec.m2x.model.qvttemplate.CollectionTemplateExp;
 import org.eclipse.fennec.m2x.model.qvttemplate.ObjectTemplateExp;
 import org.eclipse.fennec.m2x.model.qvttemplate.PropertyTemplateItem;
 import org.eclipse.fennec.m2x.model.qvttemplate.TemplateExp;
+import org.eclipse.fennec.m2x.ocl.api.OclInvalid;
 import org.eclipse.fennec.m2x.ocl.api.OclValues;
 
 /**
@@ -324,6 +325,15 @@ public class QvtrEnforcer {
 			}
 
 			Object value = evaluate(valueExpr, bindings);
+			if (value == OclInvalid.INSTANCE) {
+				// An invalid value stops here: handed to eSet it is a ClassCastException from
+				// EMF, reported as a failure of the whole relation (§8.3.9, #457)
+				diagnostics.add(new BasicDiagnostic(Diagnostic.ERROR, SOURCE_ID, 0,
+						"Relation '%s' cannot give '%s' of %s a value: the expression is invalid"
+								.formatted(enforcing != null ? enforcing.getName() : "?",
+										feature.getName(), show(target)), null));
+				continue;
+			}
 			if (value != null) {
 				enforceValue(target, feature, value);
 			}

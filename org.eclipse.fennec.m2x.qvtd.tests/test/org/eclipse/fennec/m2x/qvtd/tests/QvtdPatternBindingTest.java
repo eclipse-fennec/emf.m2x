@@ -17,6 +17,7 @@ package org.eclipse.fennec.m2x.qvtd.tests;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -25,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Map;
 
+import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
@@ -407,6 +409,131 @@ class QvtdPatternBindingTest extends AbstractQvtdEngineTest {
 					""")));
 			assertTrue(e.getMessage().contains("Variable 'p' is declared as Schema, but the template binds it to a Package"),
 					e.getMessage());
+		}
+	}
+
+	@Nested
+	@DisplayName("#457: a where predicate binds a variable to null (§7.2.1, §8.3.9)")
+	class NullInWhere {
+
+		/** The relation of the issue: the table's name is whatever the where clause says. */
+		private static String named(String where) {
+			return named("", where);
+		}
+
+		private static String named(String declarations, String where) {
+			return transformation("""
+					top relation Copy {
+						cn : String; %s
+						checkonly domain uml c : Class {};
+						enforce domain rdbms t : Table { name = cn };
+						where { %s }
+					}
+					""".formatted(declarations, where));
+		}
+
+		/** The one Table of the target, after a run that reported nothing. */
+		private EObject copied(String where) throws QvtdParseException {
+			return copied("", where);
+		}
+
+		private EObject copied(String declarations, String where) throws QvtdParseException {
+			QvtdModelExtent rdbms = emptyExtent();
+			QvtdExecutionResult result = executeEnforce(named(declarations, where), "rdbms",
+					Map.of("uml", QvtdModelExtent.of(createClass("C", null)), "rdbms", rdbms));
+
+			assertTrue(result.isSuccess(), "" + result.diagnostics());
+			assertEquals(List.of(), result.diagnostics().stream()
+					.filter(d -> d.getSeverity() == Diagnostic.ERROR).map(Diagnostic::getMessage).toList(),
+					"no error");
+			assertEquals(1, rdbms.getContents().size(), "one Table: " + names(rdbms));
+			return rdbms.getContents().get(0);
+		}
+
+		@Test
+		@DisplayName("a variable the where clause binds to null is bound, and the relation holds")
+		void nullLiteral_bindsTheVariable() throws QvtdParseException {
+			assertNull(getName(copied("cn = null;")), "the property was left unset, as asked");
+		}
+
+		@Test
+		@DisplayName("a variable bound to null is reported as nothing at all")
+		void nullLiteral_reportsNothing() throws QvtdParseException {
+			QvtdExecutionResult result = executeEnforce(named("cn = null;"), "rdbms",
+					Map.of("uml", QvtdModelExtent.of(createClass("C", null)), "rdbms", emptyExtent()));
+
+			assertEquals(List.of(), result.diagnostics(), "a bound variable is nothing to report");
+		}
+
+		@Test
+		@DisplayName("an operation on a null the where clause bound is a warning, not an error")
+		void operationOnNull_isAWarning() throws QvtdParseException {
+			QvtdExecutionResult result = executeEnforce(named("n : String;",
+					"n = null; cn = if n <> null and n.trim() = '' then 'blank' else 'set' endif;"),
+					"rdbms", Map.of("uml", QvtdModelExtent.of(createClass("C", null)), "rdbms", emptyExtent()));
+
+			assertTrue(result.isSuccess(), "" + result.diagnostics());
+			assertTrue(result.diagnostics().stream().allMatch(d -> d.getSeverity() == Diagnostic.WARNING
+					&& d.getMessage().contains("'trim' on null is invalid")),
+					"the call that was evaluated and came out invalid is named: " + result.diagnostics());
+		}
+
+		@Test
+		@DisplayName("a variable bound to null stays null for a predicate that reads it")
+		void nullBinding_isReadBack() throws QvtdParseException {
+			assertNull(getName(copied("cn = null; cn = null;")));
+		}
+
+		@Test
+		@DisplayName("a variable bound to null feeds an expression that reads it")
+		void nullBinding_feedsAnExpression() throws QvtdParseException {
+			assertEquals("set", getName(copied("n : String;",
+					"n = null; cn = if n <> null and n.trim() = '' then 'blank' else 'set' endif;")),
+					"the if reads n as null, not as unresolved");
+		}
+
+		@Test
+		@DisplayName("null in the branch of an if is the variable's value")
+		void nullBranchOfAnIf_isTheValue() throws QvtdParseException {
+			assertNull(getName(copied("cn = if true then null else 'other' endif;")));
+		}
+
+		@Test
+		@DisplayName("a variable no predicate binds is still unresolved")
+		void unboundVariable_isStillReported() throws QvtdParseException {
+			QvtdModelExtent rdbms = emptyExtent();
+			QvtdExecutionResult result = executeEnforce(transformation("""
+					top relation Copy {
+						cn : String; other : String;
+						checkonly domain uml c : Class {};
+						enforce domain rdbms t : Table { name = cn };
+						where { cn = other; }
+					}
+					"""), "rdbms",
+					Map.of("uml", QvtdModelExtent.of(createClass("C", null)), "rdbms", rdbms));
+
+			assertTrue(result.diagnostics().stream().anyMatch(d -> d.getMessage().contains("other")),
+					"a variable nothing gives a value to is reported by name: " + result.diagnostics());
+		}
+
+		@Test
+		@DisplayName("an invalid value is reported and does not reach the model")
+		void invalidValue_doesNotReachTheModel() throws QvtdParseException {
+			QvtdModelExtent rdbms = emptyExtent();
+			QvtdExecutionResult result = executeEnforce(transformation("""
+					top relation Copy {
+						cn : String;
+						checkonly domain uml c : Class {};
+						enforce domain rdbms t : Table { name = cn };
+						where { cn = 'x'.oclAsType(Integer).toString(); }
+					}
+					"""), "rdbms",
+					Map.of("uml", QvtdModelExtent.of(createClass("C", null)), "rdbms", rdbms));
+
+			String reported = "" + result.diagnostics();
+			assertFalse(reported.contains("must be of type"),
+					"an invalid value stops at the engine, it is not handed to EMF: " + reported);
+			assertFalse(result.isSuccess(), reported);
 		}
 	}
 }
