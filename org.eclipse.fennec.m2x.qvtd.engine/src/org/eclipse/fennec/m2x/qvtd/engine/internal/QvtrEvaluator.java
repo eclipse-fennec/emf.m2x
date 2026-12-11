@@ -490,13 +490,14 @@ public class QvtrEvaluator {
 			}
 		}
 
-		// 3. Match source domains, once per when binding
-		if (sourceDomains.isEmpty()) {
-			return;
-		}
+		// 3. Match source domains, once per when binding. Without one — a relation of a single
+		// enforced domain, primitive domains aside, as a where clause calls it with the object to
+		// enforce — there is nothing to match: the bindings it was called with are the bindings it
+		// is enforced for (§7.2.1, §7.10.2, #456)
 		Set<Map<String, Object>> sourceBindings = new LinkedHashSet<>();
 		for (Map<String, Object> whenBinding : whenBindings) {
-			sourceBindings.addAll(matchSourceDomains(sourceDomains, whenBinding));
+			sourceBindings.addAll(sourceDomains.isEmpty() ? List.of(whenBinding)
+					: matchSourceDomains(sourceDomains, whenBinding));
 		}
 
 		// 4. For each source binding, pre-compute where bindings, then enforce

@@ -25,12 +25,14 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import org.eclipse.emf.common.util.Diagnostic;
+import org.eclipse.emf.ecore.EAnnotation;
 import org.eclipse.emf.ecore.EAttribute;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EClassifier;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.impl.EPackageRegistryImpl;
@@ -809,6 +811,195 @@ class QvtdEnforceSemanticsTest extends AbstractQvtdEngineTest {
 			assertFalse(reported.contains(": null"), "an exception message of null says nothing: " + reported);
 			assertTrue(result.diagnostics().stream().anyMatch(d -> d.getSeverity() == Diagnostic.ERROR
 					&& d.getMessage().contains("'name'")), reported);
+		}
+	}
+
+	@Nested
+	@DisplayName("#456: a relation a where clause calls, on the object it is handed (§7.2.1, §7.10.2)")
+	class CalledFromWhere {
+
+		/**
+		 * The pattern of the spec's own example, ClassToTable calling AttributeToColumn from its
+		 * where clause: the package is copied, which copies each class, which calls on a third
+		 * relation with the class it has just made.
+		 */
+		private String copy(String call, String called) {
+			return """
+					transformation T(s : ecore, t : ecore) {
+						top relation PackageOut {
+							n : String;
+							checkonly domain s p : ecore::EPackage { name = n };
+							enforce domain t q : ecore::EPackage { name = n };
+							where { p.eClassifiers->forAll(c | ClassOut(c.oclAsType(ecore::EClass), q)); }
+						}
+						relation ClassOut {
+							cn : String;
+							checkonly domain s c : ecore::EClass { name = cn };
+							enforce domain t q : ecore::EPackage {
+								eClassifiers = k : ecore::EClass { name = cn }
+							};
+							where { %s; }
+						}
+						%s
+					}
+					""".formatted(call, called);
+		}
+
+		/** The package river, with the class Gauge and its attributes name and level. */
+		private QvtdModelExtent river() {
+			EPackage river = EcoreFactory.eINSTANCE.createEPackage();
+			river.setName("river");
+			river.setNsURI("http://example.org/m2x/river");
+			river.setNsPrefix("river");
+			EClass gauge = EcoreFactory.eINSTANCE.createEClass();
+			gauge.setName("Gauge");
+			for (String name : List.of("name", "level")) {
+				EAttribute attribute = EcoreFactory.eINSTANCE.createEAttribute();
+				attribute.setName(name);
+				attribute.setEType(EcorePackage.Literals.ESTRING);
+				gauge.getEStructuralFeatures().add(attribute);
+			}
+			river.getEClassifiers().add(gauge);
+			QvtdModelExtent extent = QvtdModelExtent.of();
+			extent.getContents().add(river);
+			return extent;
+		}
+
+		/** The copy of Gauge in the target, after a run that reported nothing. */
+		private EClass gaugeCopy(String call, String called) throws QvtdParseException {
+			QvtdModelExtent target = emptyExtent();
+			QvtdExecutionResult result = executeEnforce(copy(call, called), "t",
+					Map.of("s", river(), "t", target));
+			assertTrue(result.isSuccess(), "" + result.diagnostics());
+			assertEquals(List.of(), result.diagnostics(), "nothing to report");
+
+			EPackage copied = (EPackage) target.getContents().get(0);
+			assertEquals("river", copied.getName());
+			return (EClass) copied.getEClassifier("Gauge");
+		}
+
+		@Test
+		@DisplayName("a nested template adds children to the object its caller made")
+		void nestedTemplate_addsChildren() throws QvtdParseException {
+			EClass gauge = gaugeCopy(
+					"c.eStructuralFeatures->forAll(f | AttributeOut(f.oclAsType(ecore::EAttribute), k))",
+					"""
+					relation AttributeOut {
+						an : String;
+						checkonly domain s a : ecore::EAttribute { name = an };
+						enforce domain t k : ecore::EClass {
+							eStructuralFeatures = b : ecore::EAttribute { name = an }
+						};
+					}
+					""");
+
+			assertEquals(List.of("name", "level"),
+					gauge.getEStructuralFeatures().stream().map(EStructuralFeature::getName).toList());
+		}
+
+		@Test
+		@DisplayName("a boolean attribute is set on the object its caller made")
+		void booleanAttribute_isSet() throws QvtdParseException {
+			assertTrue(gaugeCopy("Abstract(k)", """
+					relation Abstract {
+						enforce domain t k : ecore::EClass { abstract = true };
+					}
+					""").isAbstract(), "the called relation sets the attribute on the class it was handed");
+		}
+
+		@Test
+		@DisplayName("a string attribute is set on the object its caller made")
+		void stringAttribute_isSet() throws QvtdParseException {
+			assertEquals("set", gaugeCopy("Named(k)", """
+					relation Named {
+						enforce domain t k : ecore::EClass { instanceClassName = 'set' };
+					}
+					""").getInstanceClassName());
+		}
+
+		@Test
+		@DisplayName("a relation with a primitive domain is enforced with the value it is given")
+		void primitiveDomain_isEnforced() throws QvtdParseException {
+			EClass gauge = gaugeCopy("Annotated('noted', k)", """
+					relation Annotated {
+						primitive domain text : String;
+						enforce domain t k : ecore::EClass {
+							eAnnotations = a : ecore::EAnnotation { source = text }
+						};
+					}
+					""");
+
+			assertEquals(List.of("noted"),
+					gauge.getEAnnotations().stream().map(EAnnotation::getSource).toList());
+		}
+
+		@Test
+		@DisplayName("a primitive domain takes what the caller computes")
+		void primitiveDomain_takesAnExpression() throws QvtdParseException {
+			EClass gauge = gaugeCopy("Annotated('seen ' + cn, k)", """
+					relation Annotated {
+						primitive domain text : String;
+						enforce domain t k : ecore::EClass {
+							eAnnotations = a : ecore::EAnnotation { source = text }
+						};
+					}
+					""");
+
+			assertEquals(List.of("seen Gauge"),
+					gauge.getEAnnotations().stream().map(EAnnotation::getSource).toList());
+		}
+
+		@Test
+		@DisplayName("a called relation that enforces nothing of its own leaves the object alone")
+		void noTemplateItems_changeNothing() throws QvtdParseException {
+			EClass gauge = gaugeCopy("Seen(k)", """
+					relation Seen {
+						enforce domain t k : ecore::EClass { };
+					}
+					""");
+
+			assertEquals("Gauge", gauge.getName());
+			assertFalse(gauge.isAbstract());
+		}
+
+		@Test
+		@DisplayName("a top relation of one enforced domain is enforced once")
+		void topRelationOfOneEnforcedDomain_isEnforcedOnce() throws QvtdParseException {
+			QvtdModelExtent target = emptyExtent();
+			QvtdExecutionResult result = executeEnforce("""
+					transformation T(s : ecore, t : ecore) {
+						top relation Made {
+							enforce domain t q : ecore::EPackage { name = 'made' };
+						}
+					}
+					""", "t", Map.of("s", river(), "t", target));
+
+			assertTrue(result.isSuccess(), "" + result.diagnostics());
+			assertEquals(List.of("made"),
+					target.getContents().stream().map(o -> ((EPackage) o).getName()).toList(),
+					"nothing to match, so the relation is enforced for the one binding it has");
+		}
+
+		@Test
+		@DisplayName("what the called relation enforced is there a second time too")
+		void enforcingIsIdempotent() throws QvtdParseException {
+			String called = """
+					relation Abstract {
+						enforce domain t k : ecore::EClass { abstract = true };
+					}
+					""";
+			QvtdModelExtent source = river();
+			QvtdModelExtent target = emptyExtent();
+			for (int run = 0; run < 2; run++) {
+				QvtdExecutionResult result = executeEnforce(copy("Abstract(k)", called), "t",
+						Map.of("s", source, "t", target));
+				assertTrue(result.isSuccess(), "" + result.diagnostics());
+			}
+
+			assertEquals(1, target.getContents().size(), "one package, not one per run");
+			EPackage copied = (EPackage) target.getContents().get(0);
+			assertEquals(1, copied.getEClassifiers().size(), "one class, not one per run");
+			assertTrue(((EClass) copied.getEClassifier("Gauge")).isAbstract());
 		}
 	}
 }
