@@ -848,7 +848,17 @@ top relation ConcreteMapping overrides BaseMapping {   -- replaces BaseMapping w
 
 The modifiers come in this order: `top`, `abstract`, `relation`. Every relation has at least one domain, abstract ones included.
 
-**One domain:** a relation with a single domain is a model predicate, for example `top relation Marked { checkonly domain uml p : Package { name = 'X' }; }`. The normative grammar allows it, §7.2 speaks of two or more domains. Its traces can be used in other relations' `when` clauses, also negated: `when { not Marked(p); }`.
+**One domain:** a relation with a single domain is a model predicate, for example `top relation Marked { checkonly domain uml p : Package { name = 'X' }; }`. The normative grammar allows it, §7.2 speaks of two or more domains. Its traces can be used in other relations' `when` clauses, also negated: `when { not Marked(p); }`. Where the one domain is enforced, there is nothing to match and the relation is enforced for the bindings it is called with — the way a `where` clause hands a step of its own the object it has just made:
+
+```qvtr
+where { Abstract(k); }
+...
+relation Abstract {
+    enforce domain t k : ecore::EClass { abstract = true };
+}
+```
+
+A relation a `where` clause calls is enforced for the arguments it is given, whatever its template holds: a nested object template adds a child to the object it was handed, a property item with a value sets that property on it.
 
 **Relation calls:** a relation call is a Boolean expression and may stand anywhere in `when` and `where`, as in `not R(p, s)` or `R(p, s) or …`. It may also be qualified with the transformation's own name: `T.R(p, s)`.
 
@@ -888,6 +898,8 @@ top relation WithPrefix {
     enforce domain rdbms s : Schema { name = prefix };
 }
 ```
+
+A primitive domain is not a model domain: it takes its value from the call, in the position it is declared in, and the relation is enforced for the model domains it has. That is how one helper relation serves several callers — `Annotated('noted', k)` and `Annotated('seen ' + cn, k)` are the same relation with different text.
 
 ### 7.11 Default Values
 
