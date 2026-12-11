@@ -21,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
@@ -40,6 +41,8 @@ import org.eclipse.fennec.m2x.model.qvttemplate.PropertyTemplateItem;
 import org.eclipse.fennec.m2x.model.qvttemplate.TemplateExp;
 import org.eclipse.fennec.m2x.ocl.api.OclContext;
 import org.eclipse.fennec.m2x.ocl.api.OclEngine;
+import org.eclipse.fennec.m2x.ocl.api.OclEvaluationOptions;
+import org.eclipse.fennec.m2x.ocl.api.OclOperationProvider;
 import org.eclipse.fennec.m2x.qvtd.api.QvtdExecutionException;
 
 /**
@@ -66,12 +69,18 @@ public class QvtrPatternMatcher {
 	private final OclEngine oclEngine;
 	private final QvtrExtentManager extentManager;
 	private final int maxBindings;
+	private final Supplier<OclOperationProvider> operations;
 
+	/**
+	 * @param operations the transformation's own queries and blackboxes, as an OCL operation
+	 *     provider. Supplied rather than passed, because it is built from this matcher (#462)
+	 */
 	public QvtrPatternMatcher(OclEngine oclEngine, QvtrExtentManager extentManager,
-			int maxBindings) {
+			int maxBindings, Supplier<OclOperationProvider> operations) {
 		this.oclEngine = Objects.requireNonNull(oclEngine, "oclEngine must not be null");
 		this.extentManager = Objects.requireNonNull(extentManager, "extentManager must not be null");
 		this.maxBindings = maxBindings;
+		this.operations = Objects.requireNonNull(operations, "operations must not be null");
 	}
 
 	/**
@@ -370,7 +379,7 @@ public class QvtrPatternMatcher {
 					return matchElement(varName, values, bindings);
 				}
 				if (bindings.containsKey(varName)) {
-					return valuesEqual(bindings.get(varName), actualValue)
+					return matches(feature, object, actualValue, bindings.get(varName))
 							? List.of(bindings) : List.of();
 				}
 				bindings.put(varName, actualValue);
@@ -380,8 +389,27 @@ public class QvtrPatternMatcher {
 
 		// OCL expression → evaluate and compare
 		Object expectedValue = evaluateOcl(valueExpr, object, bindings);
-		return valuesEqual(actualValue, expectedValue)
+		return matches(feature, object, actualValue, expectedValue)
 				? List.of(bindings) : List.of();
+	}
+
+	/**
+	 * Whether the property's value is the one the item asks for.
+	 *
+	 * <p>A value of null says the property holds none — "the literal null ... can be implicitly
+	 * returned to mean the absence of value" (§8.1.19), and that is what enforcing leaves the
+	 * property with, since an item of no value assigns nothing. The question is {@code eIsSet},
+	 * not the value read back: EMF answers an unset property with its default, an {@code EBoolean}
+	 * with false, an {@code EInt} with 0, an attribute with a default literal with that literal,
+	 * so comparing the read value with null can never hold for them. Where the default is null —
+	 * a String without one, a reference — the two agree anyway (#462).
+	 */
+	private boolean matches(EStructuralFeature feature, EObject object, Object actualValue,
+			Object expectedValue) {
+		if (expectedValue == null && feature != null) {
+			return !object.eIsSet(feature);
+		}
+		return valuesEqual(actualValue, expectedValue);
 	}
 
 	/**
@@ -648,7 +676,14 @@ public class QvtrPatternMatcher {
 	Object evaluateOcl(OclExpression expression, EObject contextObject,
 			Map<String, Object> bindings) {
 		OclContext ctx = new OclContext(contextObject, null, bindings);
-		return oclEngine.evaluate(expression, ctx);
+		// The transformation's own queries and blackboxes answer here too: a template item whose
+		// value calls one is what a relation is checked by, and without them OCL does not know
+		// the name — the item never matched, whatever the target held (#118, #462). LENIENT for
+		// the reason the evaluator uses it: a query has no self
+		return oclEngine.evaluate(expression, ctx, oclEngine.getDefaultOptions()
+				.withNullHandling(OclEvaluationOptions.NullHandling.LENIENT)
+				.withCustomOperationsEnabled(true)
+				.withAdditionalProviders(List.of(operations.get())));
 	}
 
 	/**

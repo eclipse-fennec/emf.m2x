@@ -177,7 +177,8 @@ public class QvtrEvaluator {
 		// this context, and the registry is the one the configuration was built with
 		this.extentManager = new QvtrExtentManager(transformation, context);
 		this.traceManager = new QvtrTraceManager(config.maxTraceRecords());
-		this.patternMatcher = new QvtrPatternMatcher(oclEngine, extentManager, config.maxBindings());
+		this.patternMatcher = new QvtrPatternMatcher(oclEngine, extentManager, config.maxBindings(),
+				this::operationProvider);
 
 		QvtrOclCallback oclCallback = this::evaluateOcl;
 		QvtrDiagnosticSink sink = QvtrDiagnosticSink.into(diagnostics);

@@ -16,15 +16,19 @@ package org.eclipse.fennec.m2x.qvtd.tests;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import org.eclipse.emf.common.util.Diagnostic;
 import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
+import org.eclipse.emf.ecore.EStructuralFeature;
+import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.impl.EPackageRegistryImpl;
 import org.eclipse.emf.ecore.util.EcoreUtil;
 import org.eclipse.fennec.m2x.ocl.api.OclConfiguration;
@@ -37,6 +41,7 @@ import org.eclipse.fennec.m2x.qvtd.api.QvtdModelExtent;
 import org.eclipse.fennec.m2x.qvtd.api.QvtdParseException;
 import org.eclipse.fennec.m2x.qvtd.engine.QvtdEngines;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -296,5 +301,161 @@ class QvtdCheckOnlyTest extends AbstractQvtdEngineTest {
 		registry.put(umlPackage.getNsURI(), umlPackage);
 		registry.put(rdbmsPackage.getNsURI(), rdbmsPackage);
 		return registry;
+	}
+
+	@Nested
+	@DisplayName("#462: a template item whose value is null (§7.10.1, §8.1.19)")
+	class NullValue {
+
+		/**
+		 * The transformation of the issue: a class is copied, and a property of the copy is given
+		 * what a query answers — which for some elements, or for all of them, is null.
+		 */
+		private static String copy(String item, String query) {
+			return """
+					transformation T(s : ecore, t : ecore) {
+						%s
+						top relation ClassOut {
+							cn : String;
+							checkonly domain s c : ecore::EClass { name = cn };
+							enforce domain t k : ecore::EClass { name = cn%s };
+						}
+					}
+					""".formatted(query, item.isEmpty() ? "" : ", " + item);
+		}
+
+		private static final String NOTHING = "query nothing() : Boolean { null }";
+		private static final String NO_NAME = "query noName() : String { null }";
+
+		private QvtdModelExtent source(String... classes) {
+			QvtdModelExtent extent = QvtdModelExtent.of();
+			for (String name : classes) {
+				EClass eClass = EcoreFactory.eINSTANCE.createEClass();
+				eClass.setName(name);
+				extent.getContents().add(eClass);
+			}
+			return extent;
+		}
+
+		private QvtdModelExtent target(EClass... classes) {
+			QvtdModelExtent extent = QvtdModelExtent.of();
+			for (EClass eClass : classes) {
+				extent.getContents().add(eClass);
+			}
+			return extent;
+		}
+
+		private static EClass copied(String name) {
+			EClass eClass = EcoreFactory.eINSTANCE.createEClass();
+			eClass.setName(name);
+			return eClass;
+		}
+
+		private QvtdExecutionResult check(String source, QvtdModelExtent from, QvtdModelExtent to)
+				throws QvtdParseException {
+			return executeCheckOnly(source, Map.of("s", from, "t", to));
+		}
+
+		@Test
+		@DisplayName("EMF: an unset attribute reads as its default, and its default is no value")
+		void emfReadsADefault_notNull() {
+			EClass fresh = copied("Gauge");
+			EStructuralFeature isAbstract = fresh.eClass().getEStructuralFeature("abstract");
+			assertEquals(Boolean.FALSE, fresh.eGet(isAbstract), "an unset EBoolean reads as false");
+			assertFalse(fresh.eIsSet(isAbstract), "and holds no value");
+
+			fresh.eSet(isAbstract, Boolean.FALSE);
+			assertFalse(fresh.eIsSet(isAbstract),
+					"EMF cannot tell a value equal to the default from an unset one");
+
+			fresh.eSet(isAbstract, Boolean.TRUE);
+			assertTrue(fresh.eIsSet(isAbstract), "a value that differs from the default is a value");
+
+			EStructuralFeature className = fresh.eClass().getEStructuralFeature("instanceClassName");
+			assertNull(copied("Gauge").eGet(className), "a String without a default does read as null");
+		}
+
+		@Test
+		@DisplayName("the target the transformation makes passes its own check")
+		void enforcedThenChecked_isConsistent() throws QvtdParseException {
+			QvtdModelExtent from = source("Gauge");
+			QvtdModelExtent to = emptyExtent();
+			String transformation = copy("abstract = nothing()", NOTHING);
+
+			QvtdExecutionResult enforced = executeEnforce(transformation, "t",
+					Map.of("s", from, "t", to));
+			assertTrue(enforced.isSuccess(), "" + enforced.diagnostics());
+			assertEquals(1, to.getContents().size(), "the class was copied");
+
+			assertConsistent(check(transformation, from, to));
+		}
+
+		@Test
+		@DisplayName("a target whose property holds no value satisfies the item")
+		void unsetProperty_holds() throws QvtdParseException {
+			assertConsistent(check(copy("abstract = nothing()", NOTHING),
+					source("Gauge"), target(copied("Gauge"))));
+		}
+
+		@Test
+		@DisplayName("a target whose property holds a value does not satisfy the item")
+		void setProperty_doesNotHold() throws QvtdParseException {
+			EClass marked = copied("Gauge");
+			marked.setAbstract(true);
+
+			assertInconsistent(check(copy("abstract = nothing()", NOTHING),
+					source("Gauge"), target(marked)), "ClassOut");
+		}
+
+		@Test
+		@DisplayName("a String property without a default reads as null and satisfies the item")
+		void unsetStringProperty_holds() throws QvtdParseException {
+			assertConsistent(check(copy("instanceClassName = noName()", NO_NAME),
+					source("Gauge"), target(copied("Gauge"))));
+		}
+
+		@Test
+		@DisplayName("a template item whose value calls a query is checked by what the query answers")
+		void queryValue_isResolvedWhileChecking() throws QvtdParseException {
+			String transformation = copy("instanceClassName = someName()",
+					"query someName() : String { 'x' }");
+
+			EClass holds = copied("Gauge");
+			holds.setInstanceClassName("x");
+			assertConsistent(check(transformation, source("Gauge"), target(holds)));
+
+			EClass doesNot = copied("Gauge");
+			doesNot.setInstanceClassName("other");
+			assertInconsistent(check(transformation, source("Gauge"), target(doesNot)), "ClassOut");
+		}
+
+		@Test
+		@DisplayName("a query that answers null for some elements only")
+		void nullForSomeElements_isConsistent() throws QvtdParseException {
+			String query = "query maybe(c : ecore::EClass) : String "
+					+ "{ if c.name = 'Gauge' then null else 'x' endif }";
+			QvtdModelExtent from = source("Gauge", "Bridge");
+			QvtdModelExtent to = emptyExtent();
+			String transformation = copy("instanceClassName = maybe(c)", query);
+
+			assertTrue(executeEnforce(transformation, "t", Map.of("s", from, "t", to)).isSuccess());
+			assertEquals(List.of("x"), to.getContents().stream().map(EClass.class::cast)
+					.map(EClass::getInstanceClassName).filter(Objects::nonNull).toList(),
+					"one copy got a value, the other none");
+
+			assertConsistent(check(transformation, from, to));
+		}
+
+		@Test
+		@DisplayName("enforcing leaves a property whose value is null alone")
+		void enforcing_leavesThePropertyAlone() throws QvtdParseException {
+			QvtdModelExtent to = emptyExtent();
+			executeEnforce(copy("abstract = nothing()", NOTHING), "t",
+					Map.of("s", source("Gauge"), "t", to));
+
+			EClass made = (EClass) to.getContents().get(0);
+			assertFalse(made.eIsSet(made.eClass().getEStructuralFeature("abstract")),
+					"the item wrote nothing, so the property holds no value");
+		}
 	}
 }

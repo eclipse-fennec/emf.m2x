@@ -168,7 +168,9 @@ metamodels are recorded as for every language (QVT-O architecture §4.w).
 3. For each **top relation** (skip abstract — §7.11.1.4 "never matched directly"). An overridden relation runs, but a binding that an overriding relation applies to is left to it: its when clause and the patterns of its non-target domains match the binding's roots (decided in #356). A top-level overriding relation covers the binding in its own run. Any other one, and every one reached through a where call, is invoked with the roots. An abstract relation reached for a binding no override applies to is an ERROR:
    a. Evaluate the when-clause's **relation calls** → one pre-binding per matching trace (RelationCallExp → trace lookup). The records of the relations overriding the called one answer too — they ran in its place (§7.11.1.4), and an abstract relation has no others (#447); each is read under the roots of the relation that recorded it, which correspond by position
    b. **Classify domains**: source vs. target (based on `isEnforceable()` + target model)
-   c. **Match source domains** → list of binding maps. With no source domain — a single
+   c. **Match source domains** → list of binding maps. A template item's value is evaluated
+      with the transformation's own queries and blackboxes, the route enforcing uses, so that
+      an item whose value calls one is checked by what it answers (#462). With no source domain — a single
       enforced domain, primitive domains aside — there is nothing to match, and the bindings
       the relation was called with are what it is enforced for (#456)
    d. For each source binding:
