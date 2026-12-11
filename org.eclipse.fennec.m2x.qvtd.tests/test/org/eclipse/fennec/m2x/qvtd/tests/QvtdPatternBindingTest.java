@@ -32,6 +32,7 @@ import org.eclipse.emf.ecore.EClass;
 import org.eclipse.emf.ecore.EObject;
 import org.eclipse.emf.ecore.EPackage;
 import org.eclipse.emf.ecore.EReference;
+import org.eclipse.emf.ecore.EStructuralFeature;
 import org.eclipse.emf.ecore.EcoreFactory;
 import org.eclipse.emf.ecore.EcorePackage;
 import org.eclipse.emf.ecore.impl.EPackageRegistryImpl;
@@ -534,6 +535,138 @@ class QvtdPatternBindingTest extends AbstractQvtdEngineTest {
 			assertFalse(reported.contains("must be of type"),
 					"an invalid value stops at the engine, it is not handed to EMF: " + reported);
 			assertFalse(result.isSuccess(), reported);
+		}
+	}
+
+	@Nested
+	@DisplayName("#463: a variable on a many-valued property in a checkonly template (§7.10.3)")
+	class ElementVariable {
+
+		/**
+		 * The transformation of the issue: classes and attributes are copied by name, and
+		 * {@code Contains} is to put the copies of a class's attributes into the copy of the
+		 * class — which needs the element as a variable, to hand it to the when calls.
+		 */
+		private static String contains(String variables, String sourceItem, String more) {
+			return """
+					transformation T(s : ecore, t : ecore) {
+						top relation ClassCopy { cn : String;
+							checkonly domain s c : ecore::EClass { name = cn };
+							enforce domain t k : ecore::EClass { name = cn }; }
+						top relation AttrCopy { an : String;
+							checkonly domain s a : ecore::EAttribute { name = an };
+							enforce domain t b : ecore::EAttribute { name = an }; }
+						top relation Contains { %s
+							checkonly domain s c : ecore::EClass { %s };
+							enforce domain t k : ecore::EClass { eStructuralFeatures = ta };
+							when { ClassCopy(c, k); AttrCopy(sa, ta); %s }
+						}
+					}
+					""".formatted(variables, sourceItem, more);
+		}
+
+		/** The class Gauge, with the attributes name and level. */
+		private static QvtdModelExtent gauge() {
+			EClass gauge = EcoreFactory.eINSTANCE.createEClass();
+			gauge.setName("Gauge");
+			for (String name : List.of("name", "level")) {
+				EAttribute attribute = EcoreFactory.eINSTANCE.createEAttribute();
+				attribute.setName(name);
+				attribute.setEType(EcorePackage.Literals.ESTRING);
+				gauge.getEStructuralFeatures().add(attribute);
+			}
+			return QvtdModelExtent.of(gauge);
+		}
+
+		/** The names of the features the copy of Gauge holds, after a run that reported nothing. */
+		private List<String> copiedFeatures(String source) throws QvtdParseException {
+			QvtdModelExtent target = emptyExtent();
+			QvtdExecutionResult result = executeEnforce(source, "t",
+					Map.of("s", gauge(), "t", target));
+
+			assertTrue(result.isSuccess(), "" + result.diagnostics());
+			assertEquals(List.of(), result.diagnostics(), "nothing to report");
+			return target.getContents().stream().filter(EClass.class::isInstance).map(EClass.class::cast)
+					.filter(c -> "Gauge".equals(c.getName())).findFirst().orElseThrow()
+					.getEStructuralFeatures().stream().map(EStructuralFeature::getName).toList();
+		}
+
+		@Test
+		@DisplayName("a variable of the element type ranges over the elements")
+		void elementVariable_rangesOverTheElements() throws QvtdParseException {
+			assertEquals(List.of("name", "level"), copiedFeatures(
+					contains("sa, ta : ecore::EAttribute;", "eStructuralFeatures = sa", "")));
+		}
+
+		@Test
+		@DisplayName("a variable of the property's own element type ranges over them too")
+		void variableOfThePropertysType_rangesOverTheElements() throws QvtdParseException {
+			String source = contains("sa, ta : ecore::EStructuralFeature;",
+					"eStructuralFeatures = sa", "").replace("""
+					top relation AttrCopy { an : String;
+							checkonly domain s a : ecore::EAttribute { name = an };
+							enforce domain t b : ecore::EAttribute { name = an }; }""", """
+					top relation AttrCopy { an : String;
+							checkonly domain s a : ecore::EStructuralFeature { name = an };
+							enforce domain t b : ecore::EAttribute { name = an }; }""");
+
+			assertEquals(List.of("name", "level"), copiedFeatures(source));
+		}
+
+		@Test
+		@DisplayName("a collection template with the variable as a member: the workaround still works")
+		void collectionTemplate_stillWorks() throws QvtdParseException {
+			assertEquals(List.of("name", "level"), copiedFeatures(contains("sa, ta : ecore::EAttribute;",
+					"eStructuralFeatures = : Set(ecore::EAttribute) { sa ++ _ }", "")));
+		}
+
+		@Test
+		@DisplayName("an includes() predicate instead of the item: the other workaround still works")
+		void includesPredicate_stillWorks() throws QvtdParseException {
+			assertEquals(List.of("name", "level"), copiedFeatures(contains("sa, ta : ecore::EAttribute;",
+					"name = 'Gauge'", "c.eStructuralFeatures->includes(sa);")));
+		}
+
+		@Test
+		@DisplayName("the variable is one element, so reading a property of it is that element's")
+		void theVariableIsAnElement_notTheList() throws QvtdParseException {
+			QvtdModelExtent target = emptyExtent();
+			QvtdExecutionResult result = executeEnforce("""
+					transformation T(s : ecore, t : ecore) {
+						top relation Contains { an : String; sa : ecore::EAttribute;
+							checkonly domain s c : ecore::EClass { eStructuralFeatures = sa };
+							enforce domain t k : ecore::EClass {
+								eStructuralFeatures = b : ecore::EAttribute { name = an }
+							};
+							where { an = sa.name; } }
+					}
+					""", "t", Map.of("s", gauge(), "t", target));
+
+			assertTrue(result.isSuccess(), "" + result.diagnostics());
+			assertEquals(List.of(), result.diagnostics(), "no cast of a list to a String");
+			// Nothing binds the enforced root here, so each binding of sa makes its own class —
+			// what the test reads is the name each one copied, which is the element's, not the list's
+			assertEquals(List.of("name", "level"), target.getContents().stream()
+					.map(EClass.class::cast).flatMap(c -> c.getEStructuralFeatures().stream())
+					.map(EStructuralFeature::getName).toList());
+		}
+
+		@Test
+		@DisplayName("a variable declared with a collection type still takes the whole collection")
+		void collectionVariable_takesTheWholeCollection() throws QvtdParseException {
+			QvtdModelExtent target = emptyExtent();
+			QvtdExecutionResult result = executeEnforce("""
+					transformation T(s : ecore, t : ecore) {
+						top relation Count { n : String; all : OrderedSet(ecore::EStructuralFeature);
+							checkonly domain s c : ecore::EClass { eStructuralFeatures = all };
+							enforce domain t k : ecore::EClass { name = n };
+							where { n = all->size().toString(); } }
+					}
+					""", "t", Map.of("s", gauge(), "t", target));
+
+			assertTrue(result.isSuccess(), "" + result.diagnostics());
+			assertEquals(List.of("2"), target.getContents().stream().map(EClass.class::cast)
+					.map(EClass::getName).toList(), "one binding, the whole collection");
 		}
 	}
 }
