@@ -363,8 +363,12 @@ public class QvtrPatternMatcher {
 		// VariableExp → bind or compare
 		if (valueExpr instanceof VariableExp ve
 				&& ve.getReferredVariable() != null) {
-			String varName = ve.getReferredVariable().getName();
+			Variable variable = ve.getReferredVariable();
+			String varName = variable.getName();
 			if (varName != null) {
+				if (actualValue instanceof Collection<?> values && !holdsACollection(variable)) {
+					return matchElement(varName, values, bindings);
+				}
 				if (bindings.containsKey(varName)) {
 					return valuesEqual(bindings.get(varName), actualValue)
 							? List.of(bindings) : List.of();
@@ -455,6 +459,35 @@ public class QvtrPatternMatcher {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * A variable of one object on a many-valued property: {@code eSuperTypes = sup} says the
+	 * property holds {@code sup}, as {@code attribute = a : Attribute \{\}} does on the same
+	 * property — one binding per element, and a variable already bound is one the property has
+	 * to hold. A variable declared with a collection type takes the whole collection instead
+	 * (§7.10.3, #455).
+	 */
+	private List<Map<String, Object>> matchElement(String varName, Collection<?> values,
+			Map<String, Object> bindings) {
+		if (bindings.containsKey(varName)) {
+			Object bound = bindings.get(varName);
+			return values.stream().anyMatch(element -> valuesEqual(bound, element))
+					? List.of(bindings) : List.of();
+		}
+		List<Map<String, Object>> results = new ArrayList<>();
+		for (Object element : values) {
+			Map<String, Object> copy = new HashMap<>(bindings);
+			copy.put(varName, element);
+			results.add(copy);
+		}
+		checkBindingLimit(results);
+		return results;
+	}
+
+	/** Whether the variable was declared with a collection type, so that it takes one. */
+	private static boolean holdsACollection(Variable variable) {
+		return variable.getType() instanceof CollectionType;
 	}
 
 	/**

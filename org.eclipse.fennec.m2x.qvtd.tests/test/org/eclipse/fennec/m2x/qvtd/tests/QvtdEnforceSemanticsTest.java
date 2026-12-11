@@ -652,4 +652,163 @@ class QvtdEnforceSemanticsTest extends AbstractQvtdEngineTest {
 					"a run that failed leaves the target as it found it");
 		}
 	}
+
+	@Nested
+	@DisplayName("#455: a many-valued property in an enforced template (§7.10.2, §7.11.2.3)")
+	class ManyValued {
+
+		/**
+		 * The copy of the issue: every class of a package is copied, and the copy is given the
+		 * other classes of the package as supertypes — an ordered, many-valued reference.
+		 */
+		private String copy(String declarations, String value, String where) {
+			return """
+					transformation T(s : ecore, t : ecore) {
+						top relation ClassOut {
+							cn : String; p : ecore::EPackage; %s
+							checkonly domain s c : ecore::EClass { name = cn, ePackage = p };
+							enforce domain t k : ecore::EClass { name = cn, eSuperTypes = %s };
+							%s
+						}
+					}
+					""".formatted(declarations, value, where);
+		}
+
+		/** The others of the package, in declaration order, as EClasses. */
+		private static final String OTHERS =
+				"p.eClassifiers->select(x | x <> c)->collect(x | x.oclAsType(ecore::EClass))";
+
+		private QvtdModelExtent source(String... classes) {
+			EPackage river = EcoreFactory.eINSTANCE.createEPackage();
+			river.setName("river");
+			river.setNsURI("http://example.org/m2x/river");
+			river.setNsPrefix("river");
+			for (String name : classes) {
+				EClass eClass = EcoreFactory.eINSTANCE.createEClass();
+				eClass.setName(name);
+				river.getEClassifiers().add(eClass);
+			}
+			QvtdModelExtent extent = QvtdModelExtent.of();
+			extent.getContents().add(river);
+			return extent;
+		}
+
+		/** Each class written to the target, with the names of its supertypes in order. */
+		private Map<String, List<String>> supertypes(QvtdModelExtent target) {
+			Map<String, List<String>> written = new TreeMap<>();
+			for (EObject object : target.getContents()) {
+				if (object instanceof EClass eClass) {
+					written.put(eClass.getName(),
+							eClass.getESuperTypes().stream().map(EClass::getName).toList());
+				}
+			}
+			return written;
+		}
+
+		private Map<String, List<String>> enforced(String source, QvtdModelExtent from)
+				throws QvtdParseException {
+			QvtdModelExtent target = emptyExtent();
+			QvtdExecutionResult result = executeEnforce(source, "t", Map.of("s", from, "t", target));
+			assertTrue(result.isSuccess(), "" + result.diagnostics());
+			assertEquals(List.of(), result.diagnostics(), "nothing to report");
+			return supertypes(target);
+		}
+
+		@Test
+		@DisplayName("a collection value sets the property to its elements")
+		void collectionValue_setsEveryElement() throws QvtdParseException {
+			assertEquals(Map.of("Gauge", List.of("Bridge", "Weir"),
+					"Bridge", List.of("Gauge", "Weir"),
+					"Weir", List.of("Gauge", "Bridge")),
+					enforced(copy("", OTHERS, ""), source("Gauge", "Bridge", "Weir")));
+		}
+
+		@Test
+		@DisplayName("an ordered collection keeps its order")
+		void collectionValue_keepsTheOrder() throws QvtdParseException {
+			assertEquals(Map.of("Gauge", List.of("Bridge", "Weir")),
+					enforced(copy("", OTHERS + "->asOrderedSet()", ""), source("Gauge", "Bridge", "Weir"))
+							.entrySet().stream().filter(e -> "Gauge".equals(e.getKey()))
+							.collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)));
+		}
+
+		@Test
+		@DisplayName("an empty collection literal leaves the property empty")
+		void emptyCollectionLiteral_leavesItEmpty() throws QvtdParseException {
+			assertEquals(Map.of("Gauge", List.of(), "Bridge", List.of()),
+					enforced(copy("", "OrderedSet{}", ""), source("Gauge", "Bridge")));
+		}
+
+		@Test
+		@DisplayName("a collection bound in the where clause sets the property")
+		void collectionVariable_setsEveryElement() throws QvtdParseException {
+			assertEquals(Map.of("Gauge", List.of("Bridge"), "Bridge", List.of("Gauge")),
+					enforced(copy("sts : OrderedSet(ecore::EClass);", "sts",
+							"where { sts = " + OTHERS + "->asOrderedSet(); }"), source("Gauge", "Bridge")));
+		}
+
+		@Test
+		@DisplayName("a collection template enforces its members and its rest")
+		void collectionTemplate_enforcesItsMembers() throws QvtdParseException {
+			String where = "where { first = " + OTHERS + "->asOrderedSet()->first();"
+					+ " rest = " + OTHERS + "->asOrderedSet()->excluding(first); }";
+			assertEquals(Map.of("Gauge", List.of("Bridge", "Weir"),
+					"Bridge", List.of("Gauge", "Weir"),
+					"Weir", List.of("Gauge", "Bridge")),
+					enforced(copy("first : ecore::EClass; rest : OrderedSet(ecore::EClass);",
+							"sts : OrderedSet(ecore::EClass) { first ++ rest }", where),
+							source("Gauge", "Bridge", "Weir")));
+		}
+
+		@Test
+		@DisplayName("a single object bound in the where clause is one element of the property")
+		void singleObject_boundInWhere() throws QvtdParseException {
+			assertEquals(Map.of("Gauge", List.of("Bridge"), "Bridge", List.of("Gauge")),
+					enforced(copy("first : ecore::EClass;", "first",
+							"where { first = " + OTHERS + "->asOrderedSet()->first(); }"),
+							source("Gauge", "Bridge")));
+		}
+
+		@Test
+		@DisplayName("a single object the source template bound on a many-valued property means contains")
+		void singleObject_boundBySourceTemplate() throws QvtdParseException {
+			QvtdModelExtent from = source("Gauge", "Bridge");
+			EPackage river = (EPackage) from.getContents().get(0);
+			EClass gauge = (EClass) river.getEClassifier("Gauge");
+			((EClass) river.getEClassifier("Bridge")).getESuperTypes().add(gauge);
+
+			String source = """
+					transformation T(s : ecore, t : ecore) {
+						top relation ClassOut {
+							cn : String; sup : ecore::EClass;
+							checkonly domain s c : ecore::EClass { name = cn, eSuperTypes = sup };
+							enforce domain t k : ecore::EClass { name = cn, eSuperTypes = sup };
+						}
+					}
+					""";
+
+			assertEquals(Map.of("Bridge", List.of("Gauge")), enforced(source, from),
+					"only the class that has a supertype matches the source pattern");
+		}
+
+		@Test
+		@DisplayName("a collection on a single-valued property is an error that says which and why")
+		void collectionOnASingleValuedProperty_isReported() throws QvtdParseException {
+			QvtdModelExtent target = emptyExtent();
+			QvtdExecutionResult result = executeEnforce("""
+					transformation T(s : ecore, t : ecore) {
+						top relation ClassOut {
+							p : ecore::EPackage;
+							checkonly domain s c : ecore::EClass { ePackage = p };
+							enforce domain t k : ecore::EClass { name = p.eClassifiers->collect(x | x.name) };
+						}
+					}
+					""", "t", Map.of("s", source("Gauge", "Bridge"), "t", target));
+
+			String reported = "" + result.diagnostics();
+			assertFalse(reported.contains(": null"), "an exception message of null says nothing: " + reported);
+			assertTrue(result.diagnostics().stream().anyMatch(d -> d.getSeverity() == Diagnostic.ERROR
+					&& d.getMessage().contains("'name'")), reported);
+		}
+	}
 }

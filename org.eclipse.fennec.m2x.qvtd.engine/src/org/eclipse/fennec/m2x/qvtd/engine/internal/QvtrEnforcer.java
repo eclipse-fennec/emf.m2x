@@ -15,6 +15,7 @@
 package org.eclipse.fennec.m2x.qvtd.engine.internal;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -322,23 +323,52 @@ public class QvtrEnforcer {
 				continue;
 			}
 
-			// If value is a VariableExp, resolve from bindings directly
-			Object value;
-			if (valueExpr instanceof VariableExp varExp) {
-				Variable ref = varExp.getReferredVariable();
-				value = ref != null ? bindings.get(ref.getName()) : null;
-			} else {
-				value = oclCallback.evaluate(valueExpr, bindings);
-			}
+			Object value = evaluate(valueExpr, bindings);
 			if (value != null) {
+				enforceValue(target, feature, value);
+			}
+		}
+	}
+
+	/**
+	 * The value of a property template item, on the property (§7.10.2). A collection is what the
+	 * property holds afterwards, element for element and in its order where the property is
+	 * ordered; a single object on a many-valued property is one the property holds, which is
+	 * what {@code attribute = a : Attribute \{\}} says in the spec's own examples (#455).
+	 */
+	@SuppressWarnings("unchecked")
+	private void enforceValue(EObject target, EStructuralFeature feature, Object value) {
+		if (value instanceof Collection<?> elements) {
+			if (!feature.isMany()) {
+				diagnostics.add(new BasicDiagnostic(Diagnostic.ERROR, SOURCE_ID, 0,
+						"Relation '%s' gives a collection of %d to '%s' of %s, which holds one value"
+								.formatted(enforcing != null ? enforcing.getName() : "?", elements.size(),
+										feature.getName(), show(target)), null));
+				return;
+			}
+			List<Object> held = (List<Object>) target.eGet(feature);
+			List<Object> wanted = new ArrayList<>();
+			for (Object element : elements) {
 				// OCL numbers are Long/BigInteger/BigDecimal; the feature wants its instance class (#322)
-				value = OclValues.toEcore(value, feature.getEType());
-				if (feature.isMany()) {
-					((List<Object>) target.eGet(feature)).add(value);
-				} else {
-					assign(target, feature, value);
+				Object converted = OclValues.toEcore(element, feature.getEType());
+				if (!feature.isUnique() || !wanted.contains(converted)) {
+					wanted.add(converted);
 				}
 			}
+			if (!held.equals(wanted)) {
+				held.clear();
+				held.addAll(wanted);
+			}
+			return;
+		}
+		Object converted = OclValues.toEcore(value, feature.getEType());
+		if (feature.isMany()) {
+			List<Object> held = (List<Object>) target.eGet(feature);
+			if (!held.contains(converted)) {
+				held.add(converted);
+			}
+		} else {
+			assign(target, feature, converted);
 		}
 	}
 
@@ -374,20 +404,36 @@ public class QvtrEnforcer {
 	}
 
 	/**
-	 * Enforces a CollectionTemplateExp on a target property (§7.11.2.3).
+	 * Enforces a CollectionTemplateExp on a target property (§7.11.2.3): the members in order,
+	 * then the elements of the rest variable — {@code \{ first ++ rest \}} makes {@code first}
+	 * the first element and {@code rest} the remainder. A member is an object template, a
+	 * variable or any other expression; only object templates were enforced before (#455).
 	 */
-	@SuppressWarnings("unchecked")
 	public void enforceCollectionTemplate(CollectionTemplateExp collTemplate,
 			EObject target, EStructuralFeature feature,
 			Map<String, Object> bindings, TypedModel targetModel) {
+		List<Object> elements = new ArrayList<>();
 		for (OclExpression memberExpr : collTemplate.getMember()) {
-			if (memberExpr instanceof ObjectTemplateExp memberTemplate) {
-				EObject member = enforceObjectTemplate(memberTemplate, bindings, targetModel);
-				if (member != null && feature.isMany()) {
-					((List<EObject>) target.eGet(feature)).add(member);
-				}
+			Object member = memberExpr instanceof ObjectTemplateExp memberTemplate
+					? enforceObjectTemplate(memberTemplate, bindings, targetModel)
+					: evaluate(memberExpr, bindings);
+			if (member != null) {
+				elements.add(member);
 			}
 		}
+		Variable rest = collTemplate.getRest();
+		if (rest != null && bindings.get(rest.getName()) instanceof Collection<?> remaining) {
+			elements.addAll(remaining);
+		}
+		enforceValue(target, feature, elements);
+	}
+
+	/** A template item's value: a variable from the binding, any other expression evaluated. */
+	private Object evaluate(OclExpression expression, Map<String, Object> bindings) {
+		if (expression instanceof VariableExp varExp && varExp.getReferredVariable() != null) {
+			return bindings.get(varExp.getReferredVariable().getName());
+		}
+		return oclCallback.evaluate(expression, bindings);
 	}
 
 	/** {@link #findByKey}: a key part's value could not be determined, an ERROR is reported. */

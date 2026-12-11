@@ -763,6 +763,18 @@ enforce domain rdbms t : Table {
 };
 ```
 
+**Many-valued properties.** A property template item of a many-valued property takes either a collection or one object:
+
+```qvtr
+enforce domain t k : ecore::EClass {
+    name = cn,
+    eSuperTypes = p.eClassifiers->select(x | x <> c),   -- the property holds these, in this order
+    eOperations = op : ecore::EOperation { name = 'run' }   -- the property holds this one
+};
+```
+
+A collection value is what the property holds afterwards, element for element and in its order where the property is ordered; `OrderedSet{}` leaves it empty. A single object is one the property holds — the form the spec's own examples use — and the others stay. On the matching side the same item reads the same way: `eSuperTypes = sup` with `sup` declared as one class matches once per supertype, and with `sup` declared `OrderedSet(ecore::EClass)` it binds the whole collection at once. A collection on a single-valued property is an ERROR naming the property.
+
 ### 7.5 Collection Templates
 
 Collection templates match and create collection-valued properties:
@@ -784,6 +796,7 @@ The variable before the `:` binds the whole collection and may be omitted (`owne
 - **Single-valued properties:** a collection template on a single-valued property matches the value as a one-element collection, and an unset property as an empty one.
 - **Allowed kinds (§7.11.2.4):** a set property allows only a `Set` template, and an ordered set or a sequence allows `Set`, `Sequence` or `OrderedSet`. Any other kind is a parse error.
 - **Not a root:** a collection template cannot be the root of a domain; that is a parse error.
+- **Enforcing:** the property holds the members in order and then the elements of the rest — `{ first ++ rest }` makes `first` the first element and `rest` the remainder. A member is an object template, which is enforced, or a variable or expression, which is its value.
 
 ### 7.6 Keys
 
