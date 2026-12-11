@@ -766,6 +766,14 @@ public class OclEvaluator extends OclSwitch<Object> {
 			return wrapNull(result);
 		}
 
+		if (source == null && exp.getOwnedSource() != null) {
+			// A receiver that evaluated to null: the call is invalid, whatever the operation is
+			// (OCL v2.4 §11.2.3). The name is not what went wrong, so it is not reported as an
+			// unknown operation — a call with no receiver at all, a helper the document does not
+			// define, still is (#457)
+			reportInvalidOrigin(exp, OclInvalid.INSTANCE, source, args);
+			return OclInvalid.INSTANCE;
+		}
 		return addError("Unknown operation: " + opName + " on "
 				+ (source == null ? "null" : source.getClass().getSimpleName()));
 	}

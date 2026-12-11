@@ -15,9 +15,11 @@
 package org.eclipse.fennec.m2x.qvtd.engine.internal;
 
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import org.eclipse.emf.common.util.EList;
 import org.eclipse.emf.ecore.EClass;
@@ -136,39 +138,47 @@ public class QvtrQueryEvaluator {
 			if (expr instanceof RelationCallExp) {
 				continue; // Handled in evaluateWhereClause
 			}
-			if (!(expr instanceof OperationCallExp eqOp) || !"=".equals(eqOp.getName())) {
+			if (!(expr instanceof OperationCallExp eqOp) || !"=".equals(eqOp.getName())
+					|| eqOp.getOwnedArguments().isEmpty()) {
 				continue;
 			}
 
-			// Check if left side (source) is an unbound VariableExp
+			// var = expr, or expr = var
 			OclExpression source = eqOp.getOwnedSource();
-			if (source instanceof VariableExp varExp) {
-				Variable ref = varExp.getReferredVariable();
-				if (ref != null && !bindings.containsKey(ref.getName())
-						&& !eqOp.getOwnedArguments().isEmpty()) {
-					Object value = evaluateExprWithQueries(
-							eqOp.getOwnedArguments().get(0), bindings);
-					if (value != null) {
-						bindings.put(ref.getName(), value);
-					}
-					continue;
-				}
-			}
-
-			// Check if right side (argument) is an unbound VariableExp
-			if (!eqOp.getOwnedArguments().isEmpty()) {
-				OclExpression arg = eqOp.getOwnedArguments().get(0);
-				if (arg instanceof VariableExp varExp) {
-					Variable ref = varExp.getReferredVariable();
-					if (ref != null && !bindings.containsKey(ref.getName())) {
-						Object value = evaluateExprWithQueries(source, bindings);
-						if (value != null) {
-							bindings.put(ref.getName(), value);
-						}
-					}
-				}
+			OclExpression argument = eqOp.getOwnedArguments().get(0);
+			if (!bindFromOtherSide(source, argument, bindings)) {
+				bindFromOtherSide(argument, source, bindings);
 			}
 		}
+	}
+
+	/**
+	 * Binds the variable on one side of {@code =} to the value of the other side, if the
+	 * variable is unbound and the other side reads only variables the binding holds.
+	 *
+	 * <p>The value may be null: null is a value of every type (§8.3.9), so {@code l = null}
+	 * binds {@code l} the way {@code l = 'x'} binds it, and the variable is bound, not
+	 * unresolved. Only a variable nothing gives a value to is unresolved (#457).
+	 *
+	 * @return whether this side was an unbound variable
+	 */
+	private boolean bindFromOtherSide(OclExpression side, OclExpression other,
+			Map<String, Object> bindings) {
+		if (!(side instanceof VariableExp varExp) || varExp.getReferredVariable() == null) {
+			return false;
+		}
+		Variable variable = varExp.getReferredVariable();
+		if (bindings.containsKey(variable.getName())) {
+			return false;
+		}
+		// An expression that reads what nothing has bound yet — a target variable, say — is not
+		// evaluated here: enforcing binds it, and the predicate is evaluated again afterwards
+		Set<String> read = new LinkedHashSet<>(QvtrFreeVariables.of(other));
+		read.remove("self"); // an operation call's implicit source, no variable of the relation
+		if (bindings.keySet().containsAll(read)) {
+			bindings.put(variable.getName(), evaluateExprWithQueries(other, bindings));
+		}
+		return true;
 	}
 
 	/**

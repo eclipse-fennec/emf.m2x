@@ -1609,6 +1609,12 @@ then `invalid` if an operand is `invalid`, then `null` if an operand is `null` (
 An `if` whose condition is `null` or not a Boolean is `invalid` with an ERROR. So are `select`,
 `reject`, `forAll`, `exists`, `any` and `one` with a body that is not Boolean (#315).
 
+An operation call whose receiver is `null` is `invalid` (§11.2.3), with a WARNING naming the call
+— `'trim' on null is invalid` — and not an error about the operation's name: in
+`n <> null and n.trim() = ''` the call is evaluated, comes out `invalid`, and `and` absorbs it, so
+the expression is `false` and the run successful. A call with no receiver at all that nothing
+defines — a document's helper, say — is still an ERROR naming the operation.
+
 ### 14.2 Iterators and invalid
 
 A collection never holds `invalid` (§11.7.1 [1], #316): `Set{1, invalid, 3}` is `invalid`, and so
