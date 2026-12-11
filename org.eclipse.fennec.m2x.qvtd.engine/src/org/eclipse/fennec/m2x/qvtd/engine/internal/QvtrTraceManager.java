@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -123,6 +124,16 @@ public class QvtrTraceManager {
 
 	private final Map<String, RelationTraces> tracesByRelation = new HashMap<>();
 	/**
+	 * The same records under the name of each relation they override, transitively (#447):
+	 * "The overriding rule is executed in place of the overridden rule" (§7.11.1.4), so where
+	 * an overriding relation ran, the relation it overrides holds — which is what a when call
+	 * of that relation asks (§7.2.1). Kept apart from the records of the relation itself, so
+	 * that a caller asking what one relation did still gets only that.
+	 */
+	private final Map<String, RelationTraces> overridingTraces = new HashMap<>();
+	/** The root variable names of a relation, in call-argument order; read once per relation. */
+	private final Map<Relation, List<String>> rootNames = new IdentityHashMap<>();
+	/**
 	 * Every record once: a relation that runs again for a binding it already holds for adds
 	 * nothing, which is how the evaluator sees that a cycle of relations has reached its
 	 * fixpoint (#349).
@@ -172,10 +183,33 @@ public class QvtrTraceManager {
 					"Relation ''{0}'' has accumulated {1} trace records — possible memory issue",
 					new Object[]{key, size});
 		}
-		traces.add(record, collectRootVarNames(relation));
+		List<String> roots = rootNames(relation);
+		traces.add(record, roots);
+		for (Relation overridden : overriddenBy(relation)) {
+			if (!key.equals(overridden.getName())) { // same name, same records already
+				overridingTraces.computeIfAbsent(overridden.getName(), k -> new RelationTraces())
+						.add(record, roots);
+			}
+		}
 		known.add(record);
 		recorded++;
 		return true;
+	}
+
+	/**
+	 * The relations this one overrides, transitively; empty for most. A chain that leads back
+	 * to a relation already seen stops there — a malformed script does not hang the run.
+	 */
+	private static List<Relation> overriddenBy(Relation relation) {
+		List<Relation> chain = new ArrayList<>();
+		Set<Relation> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+		seen.add(relation);
+		Object next = relation.getOverrides();
+		while (next instanceof Relation overridden && seen.add(overridden)) {
+			chain.add(overridden);
+			next = overridden.getOverrides();
+		}
+		return chain;
 	}
 
 	/**
@@ -204,18 +238,39 @@ public class QvtrTraceManager {
 	 * @return matching trace records, or empty list if none found
 	 */
 	public List<TraceRecord> lookup(Relation relation, List<Object> arguments) {
-		RelationTraces traces = tracesByRelation.get(relation.getName());
+		return matching(tracesByRelation.get(relation.getName()), arguments);
+	}
+
+	/**
+	 * The records that make the relation hold for these arguments: its own, and those of the
+	 * relations overriding it, which ran in its place (§7.11.1.4, #447). This is what a when
+	 * call asks — "the conditions under which the relationship needs to hold" (§7.2.1) — and
+	 * an abstract relation, which never runs itself, answers only through them.
+	 *
+	 * @param relation the relation being called
+	 * @param arguments the argument values (may contain nulls for unbound)
+	 * @return the matching records, those of the relation itself first
+	 */
+	public List<TraceRecord> lookupHolding(Relation relation, List<Object> arguments) {
+		List<TraceRecord> own = lookup(relation, arguments);
+		RelationTraces overriding = overridingTraces.get(relation.getName());
+		if (overriding == null) {
+			return own;
+		}
+		List<TraceRecord> all = new ArrayList<>(own);
+		all.addAll(matching(overriding, arguments));
+		return all;
+	}
+
+	/** The records of one index that the arguments select, each read under its own roots. */
+	private List<TraceRecord> matching(RelationTraces traces, List<Object> arguments) {
 		if (traces == null || traces.records.isEmpty()) {
 			return List.of();
 		}
-
-		// Collect root variable names in domain order
-		List<String> rootVarNames = collectRootVarNames(relation);
-
 		// Only the records that bind an argument the call does are tested (#446)
 		List<TraceRecord> matches = new ArrayList<>();
 		for (TraceRecord record : traces.candidates(arguments)) {
-			if (matchesArguments(record, rootVarNames, arguments)) {
+			if (matchesArguments(record, rootNames(record.relation()), arguments)) {
 				matches.add(record);
 			}
 		}
@@ -223,10 +278,23 @@ public class QvtrTraceManager {
 	}
 
 	/**
-	 * Checks if any trace record exists for the given relation and arguments.
+	 * Whether the relation holds for these arguments, by its own trace or by that of a relation
+	 * overriding it (#447).
 	 */
 	public boolean hasTrace(Relation relation, List<Object> arguments) {
-		return !lookup(relation, arguments).isEmpty();
+		return !lookupHolding(relation, arguments).isEmpty();
+	}
+
+	/**
+	 * The root variable names of a relation, in the order a call's arguments are given in
+	 * (§7.11.3.8). A record of an overriding relation binds its own, which correspond to the
+	 * overridden relation's by position (#447).
+	 *
+	 * @param relation the relation
+	 * @return its root variable names
+	 */
+	public List<String> rootNames(Relation relation) {
+		return rootNames.computeIfAbsent(relation, QvtrTraceManager::collectRootVarNames);
 	}
 
 	/**
@@ -278,6 +346,8 @@ public class QvtrTraceManager {
 
 	public void clear() {
 		tracesByRelation.clear();
+		overridingTraces.clear();
+		rootNames.clear();
 		known.clear();
 		recorded = 0;
 	}

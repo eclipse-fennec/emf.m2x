@@ -161,11 +161,12 @@ metamodels are recorded as for every language (QVT-O architecture §4.w).
 
 1. **`execute(transformation, context)`** → `QvtrEvaluator.execute()`
 2. Order the top relations (`QvtrRelationOrder`, #349): each runs after the relations its
-   when clause calls. A when call to a non-top relation depends on the top relations whose where
+   when clause calls, and after the relations overriding them, which record in their place
+   (#447). A when call to a non-top relation depends on the top relations whose where
    clauses invoke it. Relations that depend on each other form a component, which runs until it
    adds no trace record. The result does not depend on the order of declaration (§7.2.2).
 3. For each **top relation** (skip abstract — §7.11.1.4 "never matched directly"). An overridden relation runs, but a binding that an overriding relation applies to is left to it: its when clause and the patterns of its non-target domains match the binding's roots (decided in #356). A top-level overriding relation covers the binding in its own run. Any other one, and every one reached through a where call, is invoked with the roots. An abstract relation reached for a binding no override applies to is an ERROR:
-   a. Evaluate the when-clause's **relation calls** → one pre-binding per matching trace (RelationCallExp → trace lookup)
+   a. Evaluate the when-clause's **relation calls** → one pre-binding per matching trace (RelationCallExp → trace lookup). The records of the relations overriding the called one answer too — they ran in its place (§7.11.1.4), and an abstract relation has no others (#447); each is read under the roots of the relation that recorded it, which correspond by position
    b. **Classify domains**: source vs. target (based on `isEnforceable()` + target model)
    c. **Match source domains** → list of binding maps
    d. For each source binding:
@@ -357,7 +358,7 @@ seconds.
 | Object templates | §7.11.2 | Full property matching + binding |
 | Collection templates | §7.11.2.3, §7.11.2.4 | Disjoint members, rest, Sequence head, uniqueness, where, singleton for single-valued properties; kind rules checked by the parser |
 | Primitive domains | §7.13.4 | Variable binding only |
-| Abstract relations | §7.11.1.4 | `isAbstract` skip; `overrides` replaces the base per binding where the overriding conditions hold, also for where calls |
+| Abstract relations | §7.11.1.4 | `isAbstract` skip; `overrides` replaces the base per binding where the overriding conditions hold, also for where calls; a when call of the overridden relation reads the overriding relation's trace |
 | Blackbox queries | §7.11.3.6 | `QvtdBlackboxRegistry` |
 | Transformation extends | §7.11.1.1 | Rule merging with copy |
 | `implementedby` | §7.11.3.6 | `RelationImplementation` + blackbox |
