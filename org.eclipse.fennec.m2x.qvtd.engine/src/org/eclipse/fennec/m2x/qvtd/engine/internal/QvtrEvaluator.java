@@ -375,10 +375,11 @@ public class QvtrEvaluator {
 		} catch (QvtdExecutionException e) {
 			throw e;
 		} catch (Exception e) {
+			// An exception of its own carries no message: its type is what there is to say (#455)
 			diagnostics.add(new BasicDiagnostic(Diagnostic.ERROR, SOURCE_ID, 0,
-					"Error executing relation '%s': %s"
-							.formatted(relation.getName(), e.getMessage()),
-					null));
+					"Error executing relation '%s': %s".formatted(relation.getName(),
+							e.getMessage() != null ? e.getMessage() : e.getClass().getName()),
+					new Object[]{e}));
 		}
 	}
 

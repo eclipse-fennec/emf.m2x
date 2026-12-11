@@ -248,7 +248,9 @@ first value stays. Values the object had before the run are modified, not a clas
 
 **where** (§7.2.1, #351): a where predicate that reads only what the sources bind and is false is an
 ERROR, and nothing is created for that binding. A where predicate that is false after enforcing is an
-ERROR.
+ERROR. A property template item of a many-valued property takes a collection, which the property
+then holds element for element, or one object, which it holds among what it has; a collection
+template holds its members and then its rest (#455).
 
 **Deletion** (§7.10.2, #352): after all relations ran, each binding of an enforced target domain that
 no trace of its relation holds marks the objects bound to the domain's template variables — root and
