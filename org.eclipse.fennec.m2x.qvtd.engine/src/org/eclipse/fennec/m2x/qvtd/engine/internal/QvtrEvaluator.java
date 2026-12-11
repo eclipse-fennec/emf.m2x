@@ -876,6 +876,11 @@ public class QvtrEvaluator {
 			// A cut trace misses bindings that hold: what it does not show is not unrequired
 			return;
 		}
+		if (diagnostics.stream().anyMatch(d -> d.getSeverity() >= Diagnostic.ERROR)) {
+			// A run that reported an error did not get to enforce everything it was to enforce,
+			// so the trace does not say what the target model needs: it keeps what it has (#449)
+			return;
+		}
 		Set<EObject> required = Collections.newSetFromMap(new IdentityHashMap<>());
 		for (QvtrTraceManager.TraceRecord record : traceManager.records()) {
 			for (Object value : record.bindings().values()) {

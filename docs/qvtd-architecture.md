@@ -254,8 +254,9 @@ ERROR.
 no trace of its relation holds marks the objects bound to the domain's template variables — root and
 nested. Those that no trace of any relation holds are deleted, together with the references the target
 model holds to them. Never in a check, never towards a checkonly domain, never outside the target
-model, and not at all when the trace limit cut the trace. `QvtdConfiguration.deleteUnmatched(false)`
-switches it off.
+model, and not at all when the trace limit cut the trace, or when the run reported an ERROR: it did
+not get to enforce everything, so its trace does not say what the target model needs (#449).
+`QvtdConfiguration.deleteUnmatched(false)` switches it off.
 
 ### 5.4.1 Blackbox Bridge (§7.8)
 
