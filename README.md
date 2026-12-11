@@ -153,7 +153,7 @@ All bundles are published under the group id `org.eclipse.fennec.m2x`, with the 
 <dependency>
     <groupId>org.eclipse.fennec.m2x</groupId>
     <artifactId>org.eclipse.fennec.m2x.ocl.engine</artifactId>
-    <version>0.1.1-SNAPSHOT</version>
+    <version>0.1.0-SNAPSHOT</version>
 </dependency>
 ```
 

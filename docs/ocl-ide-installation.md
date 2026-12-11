@@ -63,17 +63,17 @@ The same repository is also a normal Maven artifact whose JAR *is* a p2 reposito
 **Snapshot (Sonatype Central Snapshots)** — current development builds:
 
 ```
-https://central.sonatype.com/repository/maven-snapshots/org/eclipse/fennec/m2x/org.eclipse.fennec.m2x.ocl.p2/0.1.1-SNAPSHOT/
+https://central.sonatype.com/repository/maven-snapshots/org/eclipse/fennec/m2x/org.eclipse.fennec.m2x.ocl.p2/0.1.0-SNAPSHOT/
 ```
 Snapshot JARs are timestamped; the directory's `maven-metadata.xml` names the
 latest one, e.g.:
 ```
-.../0.1.1-SNAPSHOT/org.eclipse.fennec.m2x.ocl.p2-0.1.1-<timestamp>-<n>.jar
+.../0.1.0-SNAPSHOT/org.eclipse.fennec.m2x.ocl.p2-0.1.0-<timestamp>-<n>.jar
 ```
 You can either download that JAR (§3, Method A) **or** point Eclipse straight at
 it with the `jar:…!/` URL (§3, Method B) — that works for snapshots too, e.g.:
 ```
-jar:https://central.sonatype.com/repository/maven-snapshots/org/eclipse/fennec/m2x/org.eclipse.fennec.m2x.ocl.p2/0.1.1-SNAPSHOT/org.eclipse.fennec.m2x.ocl.p2-0.1.1-<timestamp>-<n>.jar!/
+jar:https://central.sonatype.com/repository/maven-snapshots/org/eclipse/fennec/m2x/org.eclipse.fennec.m2x.ocl.p2/0.1.0-SNAPSHOT/org.eclipse.fennec.m2x.ocl.p2-0.1.0-<timestamp>-<n>.jar!/
 ```
 Note the URL pins one timestamped build, so it doesn't auto‑update — use the
 update site (§2) if you want *Check for Updates*.
@@ -84,7 +84,7 @@ update site (§2) if you want *Check for Updates*.
 https://repo1.maven.org/maven2/org/eclipse/fennec/m2x/org.eclipse.fennec.m2x.ocl.p2/<version>/org.eclipse.fennec.m2x.ocl.p2-<version>.jar
 ```
 Releases have stable file names, so the direct `jar:…!/` URL (§3, Method B) works
-without a download. Substitute `<version>` (e.g. `0.1.1`).
+without a download. Substitute `<version>` (e.g. `0.1.0`).
 
 ---
 
@@ -111,7 +111,7 @@ jar:https://repo1.maven.org/maven2/org/eclipse/fennec/m2x/org.eclipse.fennec.m2x
 ```
 Snapshot (timestamped file name from `maven-metadata.xml`):
 ```
-jar:https://central.sonatype.com/repository/maven-snapshots/org/eclipse/fennec/m2x/org.eclipse.fennec.m2x.ocl.p2/0.1.1-SNAPSHOT/org.eclipse.fennec.m2x.ocl.p2-0.1.1-<timestamp>-<n>.jar!/
+jar:https://central.sonatype.com/repository/maven-snapshots/org/eclipse/fennec/m2x/org.eclipse.fennec.m2x.ocl.p2/0.1.0-SNAPSHOT/org.eclipse.fennec.m2x.ocl.p2-0.1.0-<timestamp>-<n>.jar!/
 ```
 
 Then proceed as in Method A from step 4.
