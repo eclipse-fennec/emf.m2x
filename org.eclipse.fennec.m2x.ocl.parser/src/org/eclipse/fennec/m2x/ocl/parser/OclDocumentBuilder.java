@@ -21,7 +21,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ParseTree;
@@ -78,12 +80,40 @@ class OclDocumentBuilder extends OclBaseVisitor<Object> {
 	/** Whether an unknown property is reported — see {@code OclParserSupport.strictPropertyResolution}. */
 	private boolean strictPropertyResolution;
 
+	/** Where the warnings of every expression in the document go (#440). */
+	private Consumer<Resource.Diagnostic> warningSink;
+
 	void setStrictPropertyResolution(boolean strict) {
 		this.strictPropertyResolution = strict;
 	}
 
+	void setWarningSink(Consumer<Resource.Diagnostic> sink) {
+		this.warningSink = Objects.requireNonNull(sink, "sink must not be null");
+	}
+
 	OclDocumentBuilder(EPackage.Registry packageRegistry) {
 		this.packageRegistry = packageRegistry;
+	}
+
+	/**
+	 * A builder for an expression of the document: the document's settings, and its warning
+	 * sink (#440).
+	 */
+	private OclAstBuilder expressionBuilder(EClassifier contextType) {
+		OclAstBuilder builder = typeBuilder(contextType);
+		if (warningSink != null) {
+			builder.support.setWarningSink(warningSink);
+			builder.support.setDeprecatedEscapeSink(warningSink);
+		}
+		return builder;
+	}
+
+	/**
+	 * A builder used to resolve type names and nothing else, so with no warning sink: what it
+	 * reports is reported again by the builder of the expression itself.
+	 */
+	private OclAstBuilder typeBuilder(EClassifier contextType) {
+		return new OclAstBuilder(contextType, packageRegistry, strictPropertyResolution);
 	}
 
 	/**
@@ -198,7 +228,7 @@ class OclDocumentBuilder extends OclBaseVisitor<Object> {
 		}
 		// A builder of its own only to resolve type names; what it reports is reported again
 		// when the definition is built
-		OclAstBuilder types = new OclAstBuilder(classifier, packageRegistry, strictPropertyResolution);
+		OclAstBuilder types = typeBuilder(classifier);
 		types.support.registerPackageAliases(packageAliases);
 		importedPackages.forEach(types.support::importPackage);
 		for (OclParser.ClassifierContextBodyContext body : classifierCtx.classifierContextBody()) {
@@ -696,7 +726,7 @@ class OclDocumentBuilder extends OclBaseVisitor<Object> {
 	 */
 	private OclExpression buildExpression(OclParser.ExpressionContext ctx, EClassifier contextType,
 			String selfAlias, OclParser.ParameterListContext params, Object result) {
-		OclAstBuilder builder = new OclAstBuilder(contextType, packageRegistry, strictPropertyResolution);
+		OclAstBuilder builder = expressionBuilder(contextType);
 		builder.support.declareDefinedProperties(definedProperties);
 		builder.support.declareDefinitions(definitions);
 		builder.support.registerPackageAliases(packageAliases);
@@ -844,7 +874,7 @@ class OclDocumentBuilder extends OclBaseVisitor<Object> {
 		if (params == null) {
 			return List.of();
 		}
-		OclAstBuilder types = new OclAstBuilder(contextType, packageRegistry, strictPropertyResolution);
+		OclAstBuilder types = typeBuilder(contextType);
 		types.support.registerPackageAliases(packageAliases);
 		importedPackages.forEach(types.support::importPackage);
 		List<EClassifier> resolved = new ArrayList<>();

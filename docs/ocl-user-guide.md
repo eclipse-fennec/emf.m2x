@@ -777,6 +777,38 @@ if (result.isSuccess()) {
 }
 ```
 
+### 8.4 Parse Warnings — what the parse noticed (#440)
+
+An error keeps the text from becoming an expression and arrives as an `OclParseException`. A
+warning is the other case: the expression is there, it is what the text says, and something
+about it is worth a word. `parseWithDiagnostics` answers with both, as
+`evaluateWithDiagnostics` does for a run:
+
+```java
+OclParsedExpression parsed = engine.parseWithDiagnostics("self.status = 'SENIOR'", personClass);
+
+parsed.expression();   // the AST — the same one parse() returns
+for (Resource.Diagnostic warning : parsed.warnings()) {
+    System.out.printf("%d:%d: %s%n", warning.getLine(), warning.getColumn(), warning.getMessage());
+}
+// 1:14: '=' compares company::Status with String; the two types share no value,
+//       the result is always false. Did you mean Status::SENIOR?
+```
+
+A whole document answers the same way, with the warnings of every expression in it:
+
+```java
+OclParsedDocument document = engine.parseDocumentWithDiagnostics(text);     // or (text, resourceSet)
+document.constraints();
+document.warnings();
+```
+
+There are two warnings today: a comparison of two types that share no value (§14.5) and the
+deprecated underscore escape (§14.7). Both leave the unit as it is — nothing here rejects an
+expression — so `parse` returns the same AST and says nothing, and a host that never calls
+`parseWithDiagnostics` behaves exactly as before. With an expression cache configured, a text the
+cache answers comes with the warnings of the parse that filled it.
+
 ---
 
 ## 9. EMF Delegate Integration
@@ -1697,7 +1729,7 @@ its iterator variable, which is then implicit: `Sequence{1,2,3}->iterate(acc : I
   takes its own `body:`, written with the parameters that overload declares.
 - `=` and `<>` are defined on `OclAny` and are false between instances of different data types
   (§11.3.1), so comparing two types that share no value is legal and its result a constant — and
-  `validate` reports it as a WARNING (#452): `self.status = 'SENIOR'` is `'=' compares
+  `parseWithDiagnostics` (§8.4) and `validate` report it as a WARNING (#452): `self.status = 'SENIOR'` is `'=' compares
   company::Status with String; the two types share no value, the result is always false. Did you
   mean Status::SENIOR?`. `includes`, `excludes`, `count` and `indexOf` with a value the collection
   cannot hold are warned about the same way; `indexOf` is then always `invalid`, its precondition
@@ -1760,6 +1792,40 @@ where the call stands above the def.
 `OclEngine.validate(expression, contextType)` applies the same rules to an expression that did not
 come from the parser — built by hand, loaded from a stored unit — and returns one ERROR diagnostic
 per problem. An expression `parse` returned is valid.
+
+### 14.7 Names That Are Keywords (§9.3, §9.4.1, #440)
+
+A metamodel may call a feature `post`, `body`, `context` or `def`. OCL's document keywords are
+not reserved in an expression, so `self.post` reads the feature `post`. A word the expression
+grammar does reserve — `if`, `then`, `let`, `in`, `self`, `not` and the rest — is written
+`_'if'`, the escape OCL 2.4 defines (§9.3):
+
+```java
+engine.evaluate("self._'if'.size() > 0", OclContext.of(item));
+```
+
+The underscore alone, `_post`, is the escape OCL 2.0 and 2.2 used. It still works, as §9.4.1
+describes it: a property name with a leading underscore is looked up **as written first**, and
+only if the metamodel has no such feature is it looked up again without the underscore. So
+`self._post` reaches `post` when there is no `_post` — and a feature the metamodel really calls
+`_post` keeps `_post`, with nothing to write differently. The parse reports the second lookup
+as deprecated, at the name:
+
+```java
+engine.parseWithDiagnostics("self._post", itemClass).warnings();
+// 1:5: '_post' is a deprecated escape of 'post'; write _'post' (§9.3)
+```
+
+`parse` resolves it the same way and says nothing (§8.4), so an expression that worked before
+works now; the escape is reported where you ask for warnings, not by failing. The prefix is
+deprecated since OCL 2.3 and goes in OCL 3.0 — §9.3 names as the reason that the double lookup
+could not reach a name that existed both with and without the prefix. Write `_'post'` for a name
+that is a keyword.
+
+The second lookup is a metamodel lookup and nothing else: a `let` variable or an iterator you
+declare with a leading underscore keeps the name you gave it, and `let _post = 1 in _post` is
+that variable, not the feature `post`. QVT-O, QVT-R and MTL do the same for their own keywords
+(#430, #439) and report it on a run of the unit.
 
 ## 15. Security Hardening
 

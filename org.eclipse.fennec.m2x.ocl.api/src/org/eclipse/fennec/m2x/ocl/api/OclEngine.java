@@ -80,6 +80,64 @@ public interface OclEngine {
 			throws OclParseException;
 
 	/**
+	 * Parses an OCL expression and answers with what the parse noticed about it besides
+	 * (#440): a name spelled the way OCL 2.0 and 2.2 escaped a keyword (§9.3), a comparison
+	 * of two types that share no value (#452). What {@code evaluateWithDiagnostics} is to a
+	 * run, this is to a parse — the expression comes with it, and a warning is no reason to
+	 * reject the text, so {@link #parse} answers the same expression and says nothing.
+	 *
+	 * <p>Cached like {@link #parse(String, EClassifier)}: an expression the cache answers
+	 * comes with the warnings of the parse that filled the cache.
+	 *
+	 * @param expression the OCL expression text
+	 * @param contextType the {@code EClassifier} that defines the type of {@code self}
+	 * @return the expression and the warnings of its parse
+	 * @throws OclParseException if the expression contains syntax or type errors
+	 * @since 1.1
+	 */
+	OclParsedExpression parseWithDiagnostics(String expression, EClassifier contextType)
+			throws OclParseException;
+
+	/**
+	 * Parses an OCL expression with declared variables in scope and answers with the warnings
+	 * of the parse — {@link #parseWithDiagnostics(String, EClassifier)} with the scope of
+	 * {@link #parse(String, EClassifier, Map)}.
+	 *
+	 * @param expression the OCL expression text
+	 * @param contextType the {@code EClassifier} that defines the type of {@code self}
+	 * @param variables name and type of each variable in scope; a {@code null} type is unknown
+	 * @return the expression and the warnings of its parse
+	 * @throws OclParseException if the expression contains syntax or type errors
+	 * @since 1.1
+	 */
+	OclParsedExpression parseWithDiagnostics(String expression, EClassifier contextType,
+			Map<String, EClassifier> variables) throws OclParseException;
+
+	/**
+	 * Parses a Complete OCL document and answers with what the parse noticed about it
+	 * besides — {@link #parseWithDiagnostics(String, EClassifier)} for a whole document.
+	 *
+	 * @param oclDocument the Complete OCL document text
+	 * @return the constraints and the warnings of the parse
+	 * @throws OclParseException if the document contains syntax or type errors
+	 * @since 1.1
+	 */
+	OclParsedDocument parseDocumentWithDiagnostics(String oclDocument) throws OclParseException;
+
+	/**
+	 * Parses a Complete OCL document using the given resource set and answers with the
+	 * warnings of the parse.
+	 *
+	 * @param oclDocument the Complete OCL document text
+	 * @param resourceSet the resource set whose package registry is used for classifier resolution
+	 * @return the constraints and the warnings of the parse
+	 * @throws OclParseException if the document contains syntax or type errors
+	 * @since 1.1
+	 */
+	OclParsedDocument parseDocumentWithDiagnostics(String oclDocument, ResourceSet resourceSet)
+			throws OclParseException;
+
+	/**
 	 * Parses a Complete OCL document, producing a list of constraints.
 	 *
 	 * <p>A Complete OCL document can define invariants, pre/postconditions,

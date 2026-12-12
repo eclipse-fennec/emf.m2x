@@ -342,7 +342,8 @@ public record OclCacheKey(String expression, EClassifier contextType,
         SortedMap<String, EClassifier> variables) { ... }
 
 public sealed interface OclParseResult {
-    record Parsed(OclExpression expression) implements OclParseResult { }
+    record Parsed(OclExpression expression,
+            List<Resource.Diagnostic> warnings) implements OclParseResult { }   // #440
     record Failed(String message, List<Resource.Diagnostic> errors) implements OclParseResult {
         OclParseException toException();   // a fresh exception per call
     }
@@ -355,6 +356,11 @@ plus diagnostics. A remembered failure is rethrown as a *new* exception each tim
 instance would carry the first caller's stack and could be changed through `addSuppressed`. Only
 `OclParseException` is remembered (syntax and type errors are a function of text and model); a
 context type of `null` bypasses the cache.
+
+**Warnings are part of the outcome (#440).** What the parse noticed about the text — a
+deprecated escape, a comparison of two types that share no value — is as true of the next caller
+as of the one that filled the cache, so `Parsed` carries it and `parseWithDiagnostics` reports it
+on a hit as on a miss. `new Parsed(expression)` is the parse that had nothing to say.
 
 **Variables are part of the key.** The same text means something else under other declarations,
 so `OclCacheKey` holds the variables sorted by name, types written as `nsURI#Name` (`?` when
@@ -477,11 +483,39 @@ such as `true or true xor true` (`false`), different for `a or b and c`, which r
 | QVT-R | `QvtRelations.g4` | `import Ocl;` |
 | MOFM2T | `Mofm2t.g4` | `import Ocl;` |
 
-### 5.6 Error Handling
+### 5.6 Error Handling, and the warning channel (#440)
 
 - Custom `ANTLRErrorListener` collects parse errors with source positions
 - All errors collected in a single pass (ANTLR4 auto-recovery)
 - ANTLR4 `RecognitionException` subtypes mapped to `OclParseException`
+
+**Warnings are the other outcome.** An error is a property of the text that keeps it from
+becoming an expression, and arrives as an `OclParseException`. A warning is what the parser
+noticed about an expression it did build — a name spelled the way OCL 2.0 and 2.2 escaped a
+keyword (§9.3, §14.7 of the user guide), a comparison of two types that share no value (#452).
+QVT-O, QVT-R and MTL stash their parse warnings on the parsed unit as an `EAnnotation` and replay
+them on a run; OCL cannot, because both of its parse results — `OclExpression` and `Constraint` —
+are plain `EObject`s. So OCL answers with them instead:
+
+```java
+public record OclParsedExpression(OclExpression expression, List<Resource.Diagnostic> warnings)
+public record OclParsedDocument(List<Constraint> constraints, List<Resource.Diagnostic> warnings)
+
+OclParsedExpression parseWithDiagnostics(String expression, EClassifier contextType);
+OclParsedExpression parseWithDiagnostics(String expression, EClassifier contextType,
+        Map<String, EClassifier> variables);
+OclParsedDocument parseDocumentWithDiagnostics(String oclDocument);
+OclParsedDocument parseDocumentWithDiagnostics(String oclDocument, ResourceSet resourceSet);
+```
+
+What `evaluateWithDiagnostics` is to a run, this is to a parse. `parse` is the same parse with
+the warnings dropped — what the parser notices it notices either way, and whether anyone hears
+of it is the caller's to decide — so nothing a host had before changes, and a warning never
+rejects a unit. On `OclExpressionParser` the four are `default` methods that answer with no
+warnings, for a parser that notices none; `OclParserSupport` hands
+`AbstractExpressionBuilder.setWarningSink` and `setDeprecatedEscapeSink` a list and returns it,
+for every expression of a document as for one on its own. The addition took
+`org.eclipse.fennec.m2x.ocl.api` and `…ocl.parser` to `1.1`.
 
 ### 5.7 Classifier Resolution — Scope, not Registry (D42, #158)
 
@@ -545,6 +579,15 @@ the whole document — an editor, a validator, a build check — turns on to get
 (Person::nam)` at its position. Within one document a `def:` is seen wherever it stands: the names
 are collected before a single expression is built, so an invariant may use a `def:` that follows it.
 
+**The second lookup of §9.4.1 (#430, #440).** A name the type does not declare is tried once
+more without a leading underscore, which is how OCL 2.0 and 2.2 escaped a keyword: `self._post`
+reaches `post` where no `_post` exists, and the fallback is a warning (§9.3 deprecates the
+spelling). Second, not first — a feature really called `_post` keeps `_post`, reached as written,
+and `_'post'` is the spelling for `post`. The lookup is on wherever a host set
+`setDeprecatedEscapeSink`: QVT-O and MTL since #430, QVT-R for its own keywords (#439), and OCL
+since #440, where the warning goes to the channel of §5.6. It is a metamodel lookup and nothing
+else, so a `let` variable named `_post` is that variable and no other name.
+
 QVT-R binds its property template items to the referred class of the object template
 (§7.11.2.4) once that class is known, and reports a class without such a property at the item's
 position; before #153 the placeholder was never replaced and travelled into the compiled unit as a
@@ -605,7 +648,7 @@ both be empty, so neither pair is reported. `excludesAll` is reported for a coll
 it holds, `includesAll` only where the argument is a collection literal of at least one item:
 both are a `forAll` over the argument (§11.7.1), which is true of an empty one. The warning goes to the host's
 `AbstractExpressionBuilder.setWarningSink` — QVT-O, QVT-R and MTL carry it to a run of the unit,
-and OCL, which has no parse channel for warnings (#440), reports it from `validate`.
+and OCL answers with it from `parseWithDiagnostics` (§5.6) and from `validate`.
 
 **Overloads.** A classifier may declare several operations of one name (§7.5.4), and generated
 metamodels do — Ecore's own `EClass::getEStructuralFeature(EInt)` and `(EString)`. Among the

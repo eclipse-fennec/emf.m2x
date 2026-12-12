@@ -92,6 +92,45 @@ public interface OclExpressionParser {
 	}
 
 	/**
+	 * Parses an expression and answers with what the parse noticed about it besides (#440):
+	 * a name spelled the way OCL 2.0 and 2.2 escaped a keyword (§9.3), a comparison of two
+	 * types that share no value (#452). Text that is wrong is still a parse exception; a
+	 * warning never rejects the expression, and {@link #parse} answers the same one.
+	 *
+	 * <p>The default has nothing to say, for parsers that notice nothing.
+	 *
+	 * @param expression the OCL expression text
+	 * @param contextType the {@code EClassifier} that defines the type of {@code self}
+	 * @param variables name and type of each variable in scope; a {@code null} type is unknown
+	 * @return the expression and the warnings of its parse
+	 * @throws OclParseException if the expression contains syntax or type errors
+	 * @since 1.1
+	 */
+	default OclParsedExpression parseWithDiagnostics(String expression, EClassifier contextType,
+			Map<String, EClassifier> variables) throws OclParseException {
+		return new OclParsedExpression(parse(expression, contextType, variables), List.of());
+	}
+
+	/**
+	 * Parses a Complete OCL document and answers with what the parse noticed about it
+	 * besides — {@link #parseWithDiagnostics} for a whole document (#440).
+	 *
+	 * <p>The default has nothing to say, for parsers that notice nothing.
+	 *
+	 * @param oclDocument the Complete OCL document text
+	 * @param resourceSet the resource set whose package registry is used for classifier
+	 *        resolution, or {@code null} for the registry this parser was created with
+	 * @return the constraints and the warnings of the parse
+	 * @throws OclParseException if the document contains syntax or type errors
+	 * @since 1.1
+	 */
+	default OclParsedDocument parseDocumentWithDiagnostics(String oclDocument, ResourceSet resourceSet)
+			throws OclParseException {
+		return new OclParsedDocument(resourceSet == null ? parseDocument(oclDocument)
+				: parseDocument(oclDocument, resourceSet), List.of());
+	}
+
+	/**
 	 * Checks the types of a parsed expression (OCL v2.4 §8.3.7): what {@code parse} reports as
 	 * type errors, for an expression that may not have come from it — built by hand, loaded from
 	 * a stored unit.
