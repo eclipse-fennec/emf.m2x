@@ -38,17 +38,19 @@ defaults:
     shell: bash
 
 jobs:
-  deploy:
-    name: Merge slices and deploy
+  # Assembling and deploying run as two jobs, like reusable-docs.yml does: a
+  # deploy-pages step in the same job as upload-pages-artifact may look the
+  # artifact up before it is visible ("No artifacts named github-pages").
+  # The artifact name carries the run attempt, so re-running the run does not
+  # find two artifacts of the same name ("Multiple artifacts named ...").
+  assemble:
+    name: Merge slices
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: write # publish to GitHub Pages
-      id-token: write # OIDC token for the Pages deployment
       actions: read # read the previous deploy's site-full artifact
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      pages-artifact: ${{ steps.pages-artifact.outputs.name }}
     steps:
       - name: Restore previously published site
         env:
@@ -131,11 +133,29 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
 
+      - name: Name the Pages artifact
+        id: pages-artifact
+        run: echo "name=github-pages-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
+          name: ${{ steps.pages-artifact.outputs.name }}
           path: _site
 
+  deploy:
+    name: Deploy
+    needs: assemble
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write # publish to GitHub Pages
+      id-token: write # OIDC token for the Pages deployment
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ needs.assemble.outputs.pages-artifact }}
